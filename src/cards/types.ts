@@ -77,6 +77,9 @@ export interface Person {
   lastRumor: number;
   /** Until this day, their mean cards cost 1 more (reported by a teacher). */
   meanCostUntil: number;
+  /** How they look: indexes into the scene's skin and hair colors. */
+  skin: number;
+  hair: number;
   /** Whether they'd ever ask someone out. */
   romantic: boolean;
 }
@@ -106,6 +109,8 @@ export interface Story {
 
 export interface World {
   rng: Rng;
+  /** The human player's id, or −1 when the school runs on its own. The simulation never chooses for them. */
+  playerId: number;
   n: number;
   people: Person[];
   day: number;

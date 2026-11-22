@@ -254,10 +254,13 @@ export function createWorld(opts: WorldOptions): World {
       lastRumor: -99,
       meanCostUntil: -1,
       romantic: rng.chance(0.6),
+      skin: 0,
+      hair: 0,
     });
   }
   const w: World = {
     rng,
+    playerId: -1,
     n,
     people,
     day: 0,
@@ -285,6 +288,12 @@ export function createWorld(opts: WorldOptions): World {
     claims: new Map(),
     hangouts: [],
   };
+  // How everyone looks, from a stream of its own so it doesn't change anything else.
+  const looks = new Rng(opts.seed ^ 0x5eed);
+  for (const p of people) {
+    p.skin = looks.int(5);
+    p.hair = looks.int(6);
+  }
   // Middle-school friendships: people from the same school already know each other — a few as Close
   // friends, many as Friendly faces.
   for (let a = 0; a < n; a++)

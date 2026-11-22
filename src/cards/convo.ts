@@ -15,43 +15,80 @@ export interface ConvoOptions {
   teacher?: boolean;
 }
 
-/** Run a whole conversation between `members`, with `onlookers` watching. */
-export function runConvo(w: World, members: number[], onlookers: number[], moments: number, opts: ConvoOptions = {}): Convo {
+/** A conversation in progress, one moment at a time (the player's conversations are run this way). */
+export interface Session {
+  c: Convo;
+  /** Everyone's cards, worked out once when the conversation starts. */
+  owned: Map<number, Map<string, number>>;
+  moment: number;
+  moments: number;
+  ended: boolean;
+}
+
+/** What happened in one moment. */
+export type Moment = { kind: 'silence' } | { kind: 'play'; speaker: number; play: Play; intents: ReadonlyMap<number, Intent> };
+
+/** Start a conversation between `members`, with `onlookers` watching. */
+export function openConvo(w: World, members: number[], onlookers: number[], moments: number, opts: ConvoOptions = {}): Session {
   const c: Convo = { members: [...members], onlookers, private: !!opts.private, teacher: !!opts.teacher, plays: [] };
-  if (c.members.length < 2) return c;
+  const s: Session = { c, owned: new Map(), moment: 0, moments, ended: c.members.length < 2 };
+  if (s.ended) return s;
   together(w, c.members);
-  const owned = new Map(c.members.map((id) => [id, collection(w, id)]));
-  // The bell doesn't cut off an answer, or walk away from what someone just told you.
-  const midThread = () => !!c.thread && (c.thread.next % 2 === 0 || c.thread.next >= 3);
-  for (let m = 0; (m < moments || midThread()) && c.members.length >= 2; m++) {
-    const last = c.plays[c.plays.length - 1] ?? null;
-    const intents = new Map<number, Intent>();
-    for (const id of c.members) intents.set(id, choose({ w, c, me: id, last }, owned.get(id)!));
-    const wanting = c.members.filter((id) => intents.get(id)!.urgency > 0);
-    if (!wanting.length) {
-      // An awkward silence: everyone −1⚡, and it may end there.
-      applyEffects(w, { bond: [], respect: [], energy: c.members.map((id) => ({ id, d: -1 })) }, -1, c.members);
-      count(w, 'silences');
-      if (w.rng.chance(0.5)) break;
-      continue;
-    }
-    const speaker = nextSpeaker(w, c, wanting, intents);
-    const intent = intents.get(speaker)!;
-    const fx = noEffects();
-    // Talking over someone who also wanted to speak annoys them: −1 Bond with Acquaintances (1–3).
-    // Annoying isn't dislike — it can't take a Bond below 0 — and people who like you let it slide.
-    if (intent.urgency === 2)
-      for (const o of wanting) {
-        const b = bond(w, speaker, o);
-        if (o !== speaker && b >= LEVEL.acquaintances && b < LEVEL.friendly) fx.bond.push({ a: speaker, b: o, d: -1 });
-      }
-    if (intent.urgency === 2) fx.energy.push({ id: speaker, d: -1 });
-    // Staying quiet lets you catch your breath.
-    for (const id of c.members) if (intents.get(id)!.urgency === 0) fx.energy.push({ id, d: 1 });
-    applyEffects(w, fx, speaker, c.members);
-    play(w, c, speaker, intent.key, intent.target);
+  s.owned = new Map(c.members.map((id) => [id, collection(w, id)]));
+  return s;
+}
+
+/** Whether the conversation is over. The bell doesn't cut off an answer, or walk away from what someone just told you. */
+export function convoOver(s: Session): boolean {
+  const c = s.c;
+  const midThread = !!c.thread && (c.thread.next % 2 === 0 || c.thread.next >= 3);
+  return s.ended || c.members.length < 2 || (s.moment >= s.moments && !midThread);
+}
+
+/** What everyone but the player wants to do this moment. */
+export function intentsFor(w: World, s: Session): Map<number, Intent> {
+  const last = s.c.plays[s.c.plays.length - 1] ?? null;
+  const intents = new Map<number, Intent>();
+  for (const id of s.c.members) if (id !== w.playerId) intents.set(id, choose({ w, c: s.c, me: id, last }, s.owned.get(id)!));
+  return intents;
+}
+
+/** Play one moment, given what everyone wants (the player's intent included, if they're here). */
+export function takeMoment(w: World, s: Session, intents: ReadonlyMap<number, Intent>): Moment {
+  const c = s.c;
+  s.moment++;
+  const urgency = (id: number) => intents.get(id)?.urgency ?? 0;
+  const wanting = c.members.filter((id) => urgency(id) > 0);
+  if (!wanting.length) {
+    // An awkward silence: everyone −1⚡, and it may end there.
+    applyEffects(w, { bond: [], respect: [], energy: c.members.map((id) => ({ id, d: -1 })) }, -1, c.members);
+    count(w, 'silences');
+    if (w.rng.chance(0.5)) s.ended = true;
+    return { kind: 'silence' };
   }
-  return c;
+  const speaker = nextSpeaker(w, c, wanting, intents);
+  const intent = intents.get(speaker)!;
+  const fx = noEffects();
+  // Talking over someone who also wanted to speak annoys them: −1 Bond with Acquaintances (1–3).
+  // Annoying isn't dislike — it can't take a Bond below 0 — and people who like you let it slide.
+  if (intent.urgency === 2)
+    for (const o of wanting) {
+      const b = bond(w, speaker, o);
+      if (o !== speaker && b >= LEVEL.acquaintances && b < LEVEL.friendly) fx.bond.push({ a: speaker, b: o, d: -1 });
+    }
+  if (intent.urgency === 2) fx.energy.push({ id: speaker, d: -1 });
+  // Staying quiet lets you catch your breath.
+  for (const id of c.members) if (urgency(id) === 0) fx.energy.push({ id, d: 1 });
+  applyEffects(w, fx, speaker, c.members);
+  play(w, c, speaker, intent.key, intent.target);
+  return { kind: 'play', speaker, play: c.plays[c.plays.length - 1], intents };
+}
+
+/** Run a whole conversation between `members`, with `onlookers` watching (nobody here is the player). */
+export function runConvo(w: World, members: number[], onlookers: number[], moments: number, opts: ConvoOptions = {}): Convo {
+  const s = openConvo(w, members, onlookers, moments, opts);
+  while (!convoOver(s)) takeMoment(w, s, intentsFor(w, s));
+  return s.c;
 }
 
 /**
