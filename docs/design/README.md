@@ -82,6 +82,9 @@ Read in this order:
 12. [The pecking order](status-hierarchy.md) — status as one-way Deference
     won in challenges, rank as how many people you outrank (how you win),
     and the School Map. Built in the headless card simulator.
+13. [Scenes on a moving board](scenes.md) — the direction being tried now:
+    written scenes cast from a living school, resolved by 2d6 with printed
+    reasons. How to write them: [scene-writing.md](scene-writing.md).
 
 Also:
 
