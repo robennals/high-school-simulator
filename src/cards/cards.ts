@@ -7,10 +7,10 @@
  * `talk:anime`, `brag:humor`, `help:academics`, `story:12`.
  */
 import { ABILITIES, type Ability, type Interest } from '../sim/content';
-import { ASK_OUT_BOND, BULLYING, LEVEL, OPEN_UPS_PER_WEEK, STORY_DAYS, THREAD } from './rules';
+import { ASK_OUT_BOND, BULLYING, CHALLENGE, GOOD_GRADES, GRADES_TO_HELP, LEVEL, OPEN_UPS_PER_WEEK, STORY_DAYS, THREAD } from './rules';
 import { opensUp, threadMove, type ThreadMove } from './threads';
 import type { Convo, Person, Play, Story, World } from './types';
-import { SHOWS, bond, closeFriendsOf, drawnTo, isFriend, noEffects, type Effects } from './world';
+import { SHOWS, bond, cascadeFx, closeFriendsOf, deference, drawnTo, isFriend, noEffects, outranks, type Effects } from './world';
 
 export type CardKind = 'starter' | 'response' | 'deep' | 'move' | 'attack' | 'pushback';
 
@@ -125,6 +125,8 @@ export function hearing(w: World, s: Story, teller: number, listener: number): {
     else if (!backs) {
       fx.bond.push({ a: about, b: listener, d: BULLYING.gossipBond, hearsay: true });
       fx.respect.push({ from: listener, to: about, d: BULLYING.gossipRespect });
+      // Word getting around carries the cascade: deference that was only fear drops to respect.
+      cascadeFx(w, about, [listener], fx);
     }
   }
   // Learning a rumor was a lie undoes the damage: the person it was about regains your Respect.
@@ -140,6 +142,7 @@ function tellingFx(ctx: Ctx, s: Story): Effects {
     const { fx } = hearing(ctx.w, s, ctx.me, l);
     all.bond.push(...fx.bond);
     all.respect.push(...fx.respect);
+    all.deference.push(...fx.deference);
   }
   return all;
 }
@@ -216,8 +219,8 @@ export const CARDS: Record<string, CardDef> = {
     kind: 'starter',
     cost: 1,
     aim: 'one',
-    // Only someone who could use it: at least two levels weaker at it than you.
-    targets: (ctx, arg) => others(ctx).filter((t) => P(ctx, t).abilities[arg as Ability] <= P(ctx).abilities[arg as Ability] - 2),
+    // Only someone who could use it: at least two levels weaker at it than you. Schoolwork goes by grades.
+    targets: (ctx, arg) => others(ctx).filter((t) => (arg === 'academics' ? P(ctx, t).grades <= P(ctx).grades - GRADES_TO_HELP : P(ctx, t).abilities[arg as Ability] <= P(ctx).abilities[arg as Ability] - 2)),
     outcomes: (ctx, t) => {
       const fx = noEffects();
       fx.bond.push({ a: ctx.me, b: t, d: 1 });
@@ -299,7 +302,7 @@ export const CARDS: Record<string, CardDef> = {
         later.bond.push({ a: ctx.me, b: l, d: -1 });
         later.respect.push({ from: l, to: ctx.me, d: -1 });
       }
-      const caught: Effects = { bond: [...now.bond, ...later.bond], respect: [...now.respect, ...later.respect], energy: [] };
+      const caught: Effects = { bond: [...now.bond, ...later.bond], respect: [...now.respect, ...later.respect], deference: [...now.deference, ...later.deference], energy: [] };
       return [
         { p: 0.15, fx: now },
         { p: 0.85, fx: caught },
@@ -370,11 +373,14 @@ export const CARDS: Record<string, CardDef> = {
     cost: 1,
     aim: 'one',
     targets: (ctx) => others(ctx),
-    // Leaves them an out: they say yes if you're Friendly, and a no costs nothing more.
+    // Leaves them an out: they say yes if you're Friendly, and a no costs nothing more. Someone who gives
+    // way to you a lot says yes sooner. Being invited by someone higher up raises you with whoever saw it.
     outcomes: (ctx, t) => {
-      const yes = bond(ctx.w, ctx.me, t) >= LEVEL.friendly;
+      const b = bond(ctx.w, ctx.me, t);
+      const yes = b >= LEVEL.friendly || (b >= CHALLENGE.invitedUpBond && deference(ctx.w, t, ctx.me) >= CHALLENGE.invitedUpDeference);
       const fx = noEffects();
       if (yes && P(ctx).personality.C === -1) fx.energy.push({ id: ctx.me, d: 1 });
+      if (yes) seenWithFx(ctx, t, ctx.me, fx);
       return [{ p: 1, fx, success: yes }];
     },
   },
@@ -393,7 +399,7 @@ export const CARDS: Record<string, CardDef> = {
       const fx = noEffects();
       if (yes) {
         fx.bond.push({ a: ctx.me, b: t, d: 2, deep: true });
-        if (ctx.w.standing[t] > ctx.w.standing[ctx.me]) for (const l of audience(ctx)) if (l !== t) fx.respect.push({ from: l, to: ctx.me, d: 1 });
+        seenWithFx(ctx, ctx.me, t, fx);
       } else {
         fx.bond.push({ a: ctx.me, b: t, d: -1 });
         fx.energy.push({ id: ctx.me, d: -2 });
@@ -431,6 +437,7 @@ export const CARDS: Record<string, CardDef> = {
         fx.bond.push({ a: ctx.me, b: t, d: 1 });
         return [{ p: 1, fx, success: true }];
       }
+      // Not affectionate: a challenge. What it does to the pecking order depends on how they answer.
       fx.bond.push({ a: ctx.me, b: t, d: -2 });
       fx.energy.push({ id: t, d: -1 });
       return [{ p: 1, fx, success: false }];
@@ -449,13 +456,19 @@ export const CARDS: Record<string, CardDef> = {
       fx.bond.push({ a: ctx.me, b: t, d: BULLYING.victimBond });
       const N = P(ctx, t).personality.N;
       fx.energy.push({ id: t, d: N === 1 ? -3 : N === -1 ? 0 : -2 });
+      // Punching down: putting down someone you already outrank proves nothing.
+      const punchingDown = outranks(ctx.w, ctx.me, t);
       for (const l of audience(ctx, true)) {
         if (l === t) continue;
         // The victim's Friends may or may not stand up for them, but they give the bully no boost.
         if (isFriend(ctx.w, l, t)) continue;
-        // Everyone else is impressed, for now.
-        fx.respect.push({ from: l, to: ctx.me, d: BULLYING.watchersRespect });
+        // Everyone else gives way to them more, for now. That's fear, not admiration.
+        if (!punchingDown) fx.deference.push({ from: l, to: ctx.me, d: BULLYING.watchersDeference });
+        // It's rude: bystanders who like the victim (Friendly or closer) like the bully less. Anyone who
+        // doesn't particularly like the victim (an out-group victim) doesn't mind; the bully's own Friends
+        // like them more.
         if (backsBully(ctx.w, l, ctx.me, t)) fx.bond.push({ a: ctx.me, b: l, d: BULLYING.friendsBond, amongFriends: true });
+        else if (bond(ctx.w, l, t) >= LEVEL.friendly) fx.bond.push({ a: ctx.me, b: l, d: BULLYING.bystanderBond, reaction: true });
       }
       return sure(fx);
     },
@@ -482,12 +495,20 @@ export const CARDS: Record<string, CardDef> = {
       works.bond.push({ a: ctx.me, b: t, d: BULLYING.standUpBond });
       fails.bond.push({ a: ctx.me, b: t, d: BULLYING.standUpBond });
       works.energy.push({ id: t, d: -2 });
-      for (const l of audience(ctx, true)) {
-        if (l === t) continue;
+      const watchers = audience(ctx, true).filter((l) => l !== t);
+      for (const l of watchers) {
         works.bond.push({ a: t, b: l, d: BULLYING.shamedBond });
         works.respect.push({ from: l, to: t, d: BULLYING.shamedRespect }, { from: l, to: ctx.me, d: BULLYING.standUpRespect });
+        works.deference.push({ from: l, to: ctx.me, d: BULLYING.standUpDeference });
         fails.respect.push({ from: l, to: ctx.me, d: BULLYING.standUpFailRespect });
+        fails.deference.push({ from: l, to: ctx.me, d: BULLYING.standUpFailDeference });
       }
+      // The bully is shown up: fear-backed deference collapses; the rest drops a little.
+      const cascade = noEffects();
+      cascadeFx(ctx.w, t, watchers, cascade);
+      const fell = new Set(cascade.deference.map((e) => e.from));
+      works.deference.push(...cascade.deference);
+      for (const l of watchers) if (!fell.has(l)) works.deference.push({ from: l, to: t, d: BULLYING.shamedDeference });
       // Whoever they were just mean to is grateful either way.
       const victim = ctx.last?.card === 'putdown' && ctx.last.actor === t ? ctx.last.target : -1;
       if (victim >= 0 && victim !== ctx.me) for (const fx of [works, fails]) fx.bond.push({ a: ctx.me, b: victim, d: BULLYING.gratefulBond, deep: true });
@@ -499,7 +520,112 @@ export const CARDS: Record<string, CardDef> = {
     },
   },
 
+  // Answering a challenge (docs/design/status-hierarchy.md). Not answering is Take it. ---------------
+  fireback: {
+    name: 'Fire back',
+    kind: 'response',
+    cost: 2,
+    aim: 'one',
+    targets: (ctx) => challenger(ctx),
+    outcomes: (ctx, t) => {
+      const win = resultFx(ctx.w, ctx.c, ctx.me, t, false);
+      cascadeFx(ctx.w, t, audience(ctx, true).filter((l) => l !== t), win);
+      win.energy.push({ id: t, d: -CHALLENGE.fireBackEnergy });
+      const lose = resultFx(ctx.w, ctx.c, t, ctx.me, true);
+      lose.energy.push({ id: ctx.me, d: -CHALLENGE.fireBackEnergy });
+      const p = fireBackOdds(ctx, t);
+      return [
+        { p, fx: win, success: true },
+        { p: 1 - p, fx: lose, success: false },
+      ];
+    },
+  },
+  laughoff: {
+    name: 'Laugh it off',
+    kind: 'response',
+    cost: 0,
+    aim: 'one',
+    targets: (ctx) => challenger(ctx),
+    // Works on your Humor in 6: nothing changes. Otherwise it's the same as taking it.
+    outcomes: (ctx, t) => {
+      const p = Math.min(1, P(ctx).abilities.humor / 6);
+      return [
+        { p, fx: noEffects(), success: true },
+        { p: 1 - p, fx: resultFx(ctx.w, ctx.c, t, ctx.me, true), success: false },
+      ];
+    },
+  },
 };
+
+/**
+ * Whose opinion `p` contradicts: whoever said the opinion being talked about (`plays`' subject, before `p`), if
+ * it's the same topic, the other way, and they're here; otherwise −1.
+ */
+export function disagreesWith(c: Convo, plays: readonly Play[], p: Pick<Play, 'card' | 'actor' | 'topic' | 'stance'>): number {
+  const prev = subjectOf(plays);
+  if (p.card !== 'opinion' || prev?.card !== 'opinion' || prev.actor === p.actor || prev.topic !== p.topic) return -1;
+  return (prev.stance ?? 0) * (p.stance ?? 0) < 0 && c.members.includes(prev.actor) ? prev.actor : -1;
+}
+
+/** Who challenged me, if a challenge is waiting for my answer. */
+function challenger(ctx: Ctx): number[] {
+  const ch = ctx.c.challenge;
+  return ch && ch.target === ctx.me && ctx.c.members.includes(ch.by) ? [ch.by] : [];
+}
+
+/**
+ * How a challenge comes out (docs/design/status-hierarchy.md): the winner moves up a step and the loser down
+ * a step, between the two of them and in the eyes of each watcher. Punching down proves nothing: a
+ * challenger who wins against someone they already outranked gets nothing. Losing a challenge you made
+ * always costs you.
+ */
+export function resultFx(w: World, c: Convo, winner: number, loser: number, challengerWon: boolean): Effects {
+  const fx = noEffects();
+  if (challengerWon && outranks(w, winner, loser)) return fx;
+  const d = CHALLENGE.winBy;
+  // Between the two: the loser gives way to the winner more, and the winner gives way to the loser less.
+  fx.deference.push({ from: loser, to: winner, d }, { from: winner, to: loser, d: -d });
+  for (const l of c.members.concat(c.onlookers)) if (l !== winner && l !== loser) fx.deference.push({ from: l, to: winner, d }, { from: l, to: loser, d: -d });
+  return fx;
+}
+
+/**
+ * Take it (say nothing back): the challenger wins — unless the target outranks them by CHALLENGE.beneathNotice
+ * or more. Then it's beneath notice, and saying nothing costs nothing.
+ */
+export function takeItFx(w: World, c: Convo, by: number, target: number): Effects {
+  if (deference(w, by, target) - deference(w, target, by) >= CHALLENGE.beneathNotice) return noEffects();
+  return resultFx(w, c, by, target, true);
+}
+
+/**
+ * Being seen with someone higher up (association): each watcher who gave way to `top` more than 1 more than
+ * to `lower` gives way to `lower` 1 more.
+ */
+function seenWithFx(ctx: Ctx, top: number, lower: number, fx: Effects) {
+  for (const l of audience(ctx)) {
+    if (l === top || l === lower) continue;
+    if (deference(ctx.w, l, top) - deference(ctx.w, l, lower) > 1) fx.deference.push({ from: l, to: lower, d: 1 });
+  }
+}
+
+/**
+ * Fire back: the room decides. 3 in 6, +1 for funny people, +1 per watcher on your side, −1 per watcher on
+ * theirs. Their Friends are on their side. Anyone else adds up how much more they like you and give way to
+ * you than to them: more is your side, less is theirs. A watcher who outranks you both counts double.
+ */
+export function fireBackOdds(ctx: Ctx, t: number): number {
+  let n: number = CHALLENGE.fireBackStart + (P(ctx).abilities.humor >= CHALLENGE.fireBackHumor ? 1 : 0);
+  const w = ctx.w;
+  for (const l of audience(ctx, true)) {
+    if (l === t) continue;
+    // Someone who outranks you both carries the room: their side counts double.
+    const weight = outranks(w, l, ctx.me) && outranks(w, l, t) ? 2 : 1;
+    if (backsBully(w, l, t, ctx.me)) n -= weight;
+    else n += weight * Math.sign(bond(w, l, ctx.me) - bond(w, l, t) + deference(w, l, ctx.me) - deference(w, l, t));
+  }
+  return Math.min(CHALLENGE.fireBackMax, Math.max(CHALLENGE.fireBackMin, n)) / 6;
+}
 
 /** What a turn of a thread does. */
 function threadOutcomes(w: World, m: ThreadMove): Outcome[] {
@@ -605,6 +731,8 @@ export function collection(w: World, id: number): Map<string, number> {
     add(`help:${best}`, 1 + (p.abilities[best] >= 4 ? 1 : 0));
     add(`brag:${best}`, 1 + (p.abilities[best] >= 5 ? 1 : 0));
   }
+  // Good grades: you can help people with schoolwork.
+  if (p.grades >= GOOD_GRADES && best !== 'academics') add('help:academics', 1);
   const strong = [...p.opinions.keys()].filter((t) => Math.abs(p.opinions[t]) === 2).slice(0, 3);
   for (const t of strong) add(`opinion:${t}:${Math.sign(p.opinions[t])}`, 1);
   for (const [i, level] of p.interests) add(`talk:${i}`, level);
@@ -629,6 +757,8 @@ export function collection(w: World, id: number): Map<string, number> {
   // The other lines Respond offers inside a thread (they don't use up copies).
   for (const key of ['respond:wrap', 'respond:miss:0', 'respond:miss:1']) add(key, 1);
   add('standup', 1 + (T.A === 1 ? 1 : 0));
+  add('fireback', 2);
+  add('laughoff', 2);
   // Practice earns extra copies.
   for (const [k, n] of p.earned) add(k, n);
   return out;

@@ -111,15 +111,19 @@ export interface World {
   day: number;
   /** Bond between a and b, stored at a*n+b and b*n+a (always equal). */
   bond: Int8Array;
-  /** Respect from a to b at a*n+b. */
+  /** Respect from a to b at a*n+b: private admiration. */
   respect: Int8Array;
+  /** Deference from a to b at a*n+b: how much a gives way to b, in front of everyone. */
+  deference: Int8Array;
+  /** How many people each person outranks, as of Sunday. */
+  rank: Int16Array;
   /** Whether a has had a first impression of b (a*n+b). */
   met: Uint8Array;
   /** Last day a and b played a card to each other (a*n+b, symmetric), −1 if never. */
   contact: Int16Array;
   /** Last day a and b shared a deep moment (a*n+b, symmetric), −1 if never. */
   deepContact: Int16Array;
-  /** Standing 1–5 per person. */
+  /** Standing 1–5 per person: which fifth of the ladder they're in, by rank. */
   standing: Int8Array;
   stories: Story[];
   /** Per-week counters for the school rules. */
@@ -136,6 +140,15 @@ export interface World {
   friendsWeek4?: Uint8Array;
   /** Weekly standing snapshots (for stability). */
   standingHistory: Int8Array[];
+  /** Weekly rank snapshots. */
+  rankHistory: Int16Array[];
+  /**
+   * Weekly snapshots of each person's foundation: across everyone who gives way to them (Deference 3+), how
+   * far that Deference is above their Respect on average. High means fear-backed; 0 or less, respect-backed.
+   */
+  fearHistory: Float32Array[];
+  /** Challenges, for the realism report: who, at whom, and how the target answered. */
+  challenges: { day: number; by: number; target: number; card: string; answer: 'took' | 'laughed' | 'fired' | 'stoodUp' }[];
   /** Whether a knows something b loves (a*n+b): b talked about it, wore it, or told a. */
   knows: Uint8Array;
   /** The canned threads this school uses. */
@@ -189,4 +202,6 @@ export interface Convo {
   plays: Play[];
   /** The thread under way, if there is one. */
   thread?: ThreadState;
+  /** A challenge waiting for its target's answer: if the next line isn't one, they took it. */
+  challenge?: { by: number; target: number; card: string };
 }

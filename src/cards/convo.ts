@@ -3,12 +3,12 @@
  * something, or jump in; whoever wants to speak most does, and plays one card.
  */
 import type { Ability } from '../sim/content';
-import { CALLS_FOR_ANSWER, CARDS, collection, costOf, freshStory, hearing, usesLeft, type Ctx } from './cards';
+import { CALLS_FOR_ANSWER, CARDS, collection, costOf, disagreesWith, freshStory, hearing, takeItFx, usesLeft, type Ctx } from './cards';
 import { choose, type Intent } from './policy';
 import { advanceThread, opensUp, threadMove, threadStart, threadWaitsFor } from './threads';
 import { FAVOR_DAYS, LEVEL } from './rules';
 import type { Convo, Play, Story, World } from './types';
-import { applyEffects, bond, count, noEffects, together, type Effects } from './world';
+import { applyEffects, bond, count, deference, noEffects, together, type Effects } from './world';
 
 export interface ConvoOptions {
   private?: boolean;
@@ -30,7 +30,7 @@ export function runConvo(w: World, members: number[], onlookers: number[], momen
     const wanting = c.members.filter((id) => intents.get(id)!.urgency > 0);
     if (!wanting.length) {
       // An awkward silence: everyone −1⚡, and it may end there.
-      applyEffects(w, { bond: [], respect: [], energy: c.members.map((id) => ({ id, d: -1 })) }, -1, c.members);
+      applyEffects(w, { bond: [], respect: [], deference: [], energy: c.members.map((id) => ({ id, d: -1 })) }, -1, c.members);
       count(w, 'silences');
       if (w.rng.chance(0.5)) break;
       continue;
@@ -51,7 +51,29 @@ export function runConvo(w: World, members: number[], onlookers: number[], momen
     applyEffects(w, fx, speaker, c.members);
     play(w, c, speaker, intent.key, intent.target);
   }
+  settleChallenge(w, c, null);
   return c;
+}
+
+/** The cards that answer a challenge. Anything else said next (or nothing) means the target took it. */
+const ANSWERS: Record<string, 'laughed' | 'fired' | 'stoodUp'> = { laughoff: 'laughed', fireback: 'fired', standup: 'stoodUp' };
+
+/**
+ * Settle a challenge that's waiting for an answer, given the card about to be played (`next`; null when
+ * the conversation ends). The target answering, or someone standing up to the challenger, settles it
+ * there; anything else means the target took it.
+ */
+function settleChallenge(w: World, c: Convo, next: Play | null) {
+  const ch = c.challenge;
+  if (!ch) return;
+  c.challenge = undefined;
+  const record = { day: w.day, by: ch.by, target: ch.target, card: ch.card };
+  if (next && next.target === ch.by && ANSWERS[next.card] && (next.actor === ch.target || next.card === 'standup')) {
+    w.challenges.push({ ...record, answer: ANSWERS[next.card] });
+    return;
+  }
+  applyEffects(w, takeItFx(w, c, ch.by, ch.target), ch.by, c.members);
+  w.challenges.push({ ...record, answer: 'took' });
 }
 
 /**
@@ -59,7 +81,7 @@ export function runConvo(w: World, members: number[], onlookers: number[], momen
  * 1. standing up to a put-down;
  * 2. whoever a thread is waiting on or was just spoken to, then anyone responding to what was just said;
  * 3. not the person who just spoke: nobody goes twice in a row while someone else wants to;
- * 4. jumping in beats saying something; then most Bond with the table; then Standing.
+ * 4. jumping in beats saying something; then most Bond with the table; then whoever the table gives way to most.
  */
 export function nextSpeaker(w: World, c: Convo, wanting: number[], intents: ReadonlyMap<number, Intent>): number {
   const last = c.plays.at(-1);
@@ -67,18 +89,21 @@ export function nextSpeaker(w: World, c: Convo, wanting: number[], intents: Read
   const turn = (id: number) => {
     if (!last) return 0;
     if (last.card === 'putdown' && key(id) === 'standup') return 3;
+    // Whoever was challenged gets to answer it.
+    if (c.challenge?.target === id && ['fireback', 'laughoff', 'standup'].includes(key(id) ?? '')) return 2;
     if (key(id)?.startsWith('respond') && threadWaitsFor(w, c, id)) return 2;
     if (id === last.actor) return -1;
     if (id === last.target && CALLS_FOR_ANSWER.has(last.card)) return 2;
     return key(id) === 'respond' ? 1 : 0;
   };
   const table = (id: number) => c.members.reduce((t, o) => (o === id ? t : t + bond(w, id, o)), 0);
+  const givenWay = (id: number) => c.members.reduce((t, o) => (o === id ? t : t + deference(w, o, id)), 0);
   const urgency = (id: number) => intents.get(id)?.urgency ?? 0;
   return wanting.reduce((a, b) => {
     if (turn(a) !== turn(b)) return turn(a) > turn(b) ? a : b;
     if (urgency(a) !== urgency(b)) return urgency(a) > urgency(b) ? a : b;
     if (table(a) !== table(b)) return table(a) > table(b) ? a : b;
-    if (w.standing[a] !== w.standing[b]) return w.standing[a] > w.standing[b] ? a : b;
+    if (givenWay(a) !== givenWay(b)) return givenWay(a) > givenWay(b) ? a : b;
     return w.rng.chance(0.5) ? a : b;
   });
 }
@@ -91,6 +116,7 @@ export function play(w: World, c: Convo, me: number, key: string, target: number
   const last = c.plays[c.plays.length - 1] ?? null;
   const ctx: Ctx = { w, c, me, last };
   const person = w.people[me];
+  settleChallenge(w, c, { card: base, actor: me, target });
   person.energy -= costOf(ctx, key, target);
   const inThread = base === 'respond' ? threadMove(w, c, me, arg) : undefined;
   if (!inThread) person.used.set(key, (person.used.get(key) ?? 0) + 1);
@@ -204,6 +230,13 @@ function afterPlay(w: World, c: Convo, p: Play) {
     count(w, 'askoutRefused');
   }
   if (p.card === 'breakup') endCouple(w, me, c);
+  // A put-down, a tease that isn't affectionate, or disagreeing with what someone just said is a
+  // challenge: the target answers it or takes it.
+  if (p.card === 'putdown' || (p.card === 'tease' && !p.success)) c.challenge = { by: me, target: p.target, card: p.card };
+  const disagreed = disagreesWith(c, c.plays.slice(0, -1), p);
+  if (disagreed >= 0) c.challenge = { by: me, target: disagreed, card: 'opinion' };
+  if (p.card === 'fireback') count(w, p.success ? 'firedBackWon' : 'firedBackLost');
+  if (p.card === 'laughoff') count(w, p.success ? 'laughedOff' : 'laughOffFailed');
   if (p.card === 'putdown') {
     spread(w, c, newStory(w, 'putdown', me, p.target, true, true));
     w.putdowns.push({ day: w.day, bully: me, target: p.target, bullyStanding: w.standing[me], intervened: false, stopped: false });

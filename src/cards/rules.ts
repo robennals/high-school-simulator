@@ -33,7 +33,15 @@ export const ENERGY_WAKE = 10;
 export const ENERGY_WAKE_RESTED = 12;
 export const ENERGY_WAKE_PHONE = 8;
 
-/** Standing: everyone is ranked each Sunday and split into fifths, 1–5. */
+/** Deference, from one person to another: how much they give way to them, in front of everyone. */
+export const DEFERENCE_MIN = 0;
+export const DEFERENCE_MAX = 5;
+/** Where Deference starts between strangers: nobody outranks anybody until something happens. */
+export const DEFERENCE_START = 2;
+/** A outranks B when B's Deference to A is at least this much more than A's to B. */
+export const OUTRANKS_BY = 1;
+
+/** Standing: everyone is ranked each Sunday by how many people they outrank, and split into fifths, 1–5. */
 export const STANDING_LEVELS = 5;
 
 /** Conversation lengths, in moments. */
@@ -58,12 +66,36 @@ export const CLOSE_FADE_AFTER_DAYS = 21;
  */
 export const OPEN_UPS_PER_WEEK = 1;
 
-/** Popularity: this much for each Friend, and 1 for each person whose Respect for you is at least RESPECTS. */
-export const POPULARITY_PER_FRIEND = 10;
-export const RESPECTS = 3;
+/** The pecking order (docs/design/status-hierarchy.md). Every number in challenges, to tweak in one place. */
+export const CHALLENGE = {
+  /** Winning a challenge: the loser's Deference to you, and each watcher's, goes up this much; yours to them, and each watcher's to them, down. */
+  winBy: 1,
+  /** A challenge from someone you outrank by this much is beneath notice: ignoring it isn't taking it. */
+  beneathNotice: 2,
+  /** Fire back: chances in 6 before counting the room, and the limits. */
+  fireBackStart: 3,
+  fireBackMin: 1,
+  fireBackMax: 5,
+  /** Humor this high or more: +1 in 6 to fire back. */
+  fireBackHumor: 4,
+  /** Fire back and lose: this much more ⚡ gone. Win: they lose this much ⚡. */
+  fireBackEnergy: 1,
+  /** Being well liked: wake with 1 more ⚡ with at least this many Friends. */
+  wellLikedFriends: 2,
+  /** The cascade: a watcher whose Deference to someone is this much above their Respect drops to their Respect. */
+  cascadeGap: 2,
+  /** Rank pays: someone whose Deference to you is this high says yes to an invite from this Bond. */
+  invitedUpDeference: 4,
+  invitedUpBond: 2,
+} as const;
 
 /** Trying too hard: this many warm cards at someone of higher Standing, with none back, costs Respect. */
 export const TRYING_TOO_HARD = 3;
+
+/** Grades this good (out of 10) give you an Offer help (schoolwork) card... */
+export const GOOD_GRADES = 8;
+/** ...for someone at least this many grade steps below you. */
+export const GRADES_TO_HELP = 3;
 
 /** Asking out needs this much Bond. */
 export const ASK_OUT_BOND = 7;
@@ -74,12 +106,14 @@ export const COUPLE_MIN_BOND = 8;
 export const BULLYING = {
   /** Put someone down: what it does to the Bond with the victim. */
   victimBond: -4,
-  /** ...everyone watching who isn't the victim's Friend respects the bully this much more, at once. */
-  watchersRespect: 2,
+  /** ...everyone watching who isn't the victim's Friend gives way to the bully this much more, at once. */
+  watchersDeference: 2,
   /** Word takes time to get around: a put-down can't be told as a story until this many days later. */
   gossipAfterDays: 7,
   /** ...and with the bully's Friends who are there and aren't the victim's Friends. */
   friendsBond: 1,
+  /** It's rude: everyone else watching likes the bully this much less. */
+  bystanderBond: -1,
   /** Stand up to them: chances in 6 before counting the room, and the limits. */
   standUpStart: 3,
   standUpMin: 1,
@@ -87,10 +121,13 @@ export const BULLYING = {
   /** It works: the bully loses this with everyone there... */
   shamedBond: -2,
   shamedRespect: -2,
-  /** ...and whoever stood up gains this Respect from each. */
+  shamedDeference: -1,
+  /** ...and whoever stood up gains this Respect and Deference from each. */
   standUpRespect: 1,
+  standUpDeference: 1,
   /** It fails: whoever stood up loses this Respect from each. */
   standUpFailRespect: -1,
+  standUpFailDeference: -1,
   /** Either way, the victim's Bond with whoever stood up for them, and the bully's. */
   gratefulBond: 3,
   standUpBond: -2,

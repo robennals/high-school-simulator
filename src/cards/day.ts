@@ -6,7 +6,7 @@
 import { ACTIVITIES, ABILITIES } from '../sim/content';
 import { drawnBy, freshStory } from './cards';
 import { newStory, runConvo } from './convo';
-import { ENERGY_WAKE, ENERGY_WAKE_PHONE, ENERGY_WAKE_RESTED, LEVEL, MOMENTS } from './rules';
+import { CHALLENGE, ENERGY_MAX, ENERGY_WAKE, ENERGY_WAKE_PHONE, ENERGY_WAKE_RESTED, LEVEL, MOMENTS } from './rules';
 import { weekly } from './school';
 import type { World } from './types';
 import { PERIODS, applyEffects, bond, count, friendsOf, noEffects, together } from './world';
@@ -14,7 +14,8 @@ import { PERIODS, applyEffects, bond, count, friendsOf, noEffects, together } fr
 export function runDay(w: World) {
   const dow = w.day % 7;
   for (const p of w.people) {
-    p.energy = p.nextWake;
+    // Feeling good: having Friends gives you more to go on.
+    p.energy = Math.min(ENERGY_MAX, p.nextWake + (friendsOf(w, p.id).length >= CHALLENGE.wellLikedFriends ? 1 : 0));
     p.nextWake = ENERGY_WAKE;
     p.used.clear();
   }
