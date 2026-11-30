@@ -79,6 +79,9 @@ Read in this order:
 11. [The card rules (spec, not built)](card-rules-spec.md) — the next
     version: one card game everyone plays by printed rules, with mutual Bond,
     Energy and Nerve, and your choices as cards.
+12. [The pecking order](status-hierarchy.md) — status as one-way Deference
+    won in challenges, rank as how many people you outrank (how you win),
+    and the School Map. Built in the headless card simulator.
 
 Also:
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARDS, collection, costOf, hearing, standUpOdds, usesLeft, type Ctx } from '../cards';
+import { CARDS, collection, costOf, fireBackOdds, hearing, standUpOdds, usesLeft, type Ctx } from '../cards';
 import { intimate, nextSpeaker, play, runConvo } from '../convo';
 import { choose } from '../policy';
 import { runSemester } from '../day';
@@ -51,9 +51,9 @@ describe('the printed rules', () => {
     const w = school();
     w.openedUp.fill(0);
     set(w, 0, 1, 7);
-    applyEffects(w, { bond: [{ a: 0, b: 1, d: 2 }], respect: [], energy: [] }, 0, [0, 1]);
+    applyEffects(w, { bond: [{ a: 0, b: 1, d: 2 }], respect: [], deference: [], energy: [] }, 0, [0, 1]);
     expect(bond(w, 0, 1)).toBe(7);
-    const deep = () => applyEffects(w, { bond: [{ a: 0, b: 1, d: 2, deep: true }], respect: [], energy: [] }, 0, [0, 1]);
+    const deep = () => applyEffects(w, { bond: [{ a: 0, b: 1, d: 2, deep: true }], respect: [], deference: [], energy: [] }, 0, [0, 1]);
     deep();
     expect(bond(w, 0, 1)).toBe(7);
     w.openedUp[1] = 1; // one way isn't enough
@@ -111,7 +111,7 @@ describe('the printed rules', () => {
     set(w, 0, 1, 0);
     set(w, 1, 2, LEVEL.friends);
     set(w, 0, 2, 3);
-    applyEffects(w, { bond: [{ a: 0, b: 1, d: -2 }], respect: [], energy: [] }, 0, [0, 1, 2]);
+    applyEffects(w, { bond: [{ a: 0, b: 1, d: -2 }], respect: [], deference: [], energy: [] }, 0, [0, 1, 2]);
     expect(bond(w, 0, 1)).toBe(-2);
     expect(bond(w, 0, 2)).toBe(2);
   });
@@ -142,15 +142,29 @@ describe('the printed rules', () => {
     expect(w.tally.get('twoFacedCaught')).toBe(1);
   });
 
-  it('makes popularity friends plus people who respect you', () => {
+  it('ranks people by how many they outrank, not by how many friends they have', () => {
     const w = school(10);
-    w.respect.fill(2);
-    set(w, 0, 1, LEVEL.friends); // 10 each
-    for (let from = 3; from < 10; from++) w.respect[from * w.n + 2] = 3; // 7
+    set(w, 0, 1, LEVEL.close); // close friends, but nobody gives way to them
+    for (let from = 3; from < 10; from++) w.deference[from * w.n + 2] = 3; // 2 outranks 7 people
+    w.deference[4 * w.n + 5] = 4; // 5 outranks 4...
+    w.deference[5 * w.n + 4] = 3; // ...by just 1
     recomputeStanding(w);
-    expect(w.standing[0]).toBe(5);
-    expect(w.standing[1]).toBe(5);
-    expect(w.standing[2]).toBe(4);
+    expect(w.rank[2]).toBe(7);
+    expect(w.rank[5]).toBe(1);
+    expect(w.rank[0]).toBe(0);
+    expect(w.standing[2]).toBe(5);
+    expect(w.standing[0]).toBeLessThan(w.standing[5]);
+  });
+
+  it('pulls Deference one step toward Respect each Sunday: fear wears away, talent catches up', () => {
+    const w = school(4);
+    w.deference[0 * w.n + 1] = 5; // fear: 0 gives way to 1 far more than they respect them
+    w.respect[0 * w.n + 1] = 1;
+    w.deference[2 * w.n + 3] = 1; // talent: 2 respects 3 more than they give way to them
+    w.respect[2 * w.n + 3] = 4;
+    weekly(w);
+    expect(w.deference[0 * w.n + 1]).toBe(4);
+    expect(w.deference[2 * w.n + 3]).toBe(2);
   });
 
   it('lets response cards be played only right after the line they answer', () => {
@@ -182,7 +196,7 @@ describe('the printed rules', () => {
     const own = collection(w, 0);
     expect(own.get('ask')).toBeGreaterThanOrEqual(1);
     expect(own.get('respond')).toBeGreaterThanOrEqual(1);
-    expect(Object.keys(CARDS)).toHaveLength(17);
+    expect(Object.keys(CARDS)).toHaveLength(19);
     expect(own.get('openup')).toBe(1);
   });
 });
@@ -230,9 +244,17 @@ describe('bullying', () => {
     expect(bond(w, 0, 1)).toBe(-1);
     expect(bond(w, 0, 2)).toBe(LEVEL.friends + 1);
     expect(bond(w, 0, 3)).toBe(LEVEL.friends - 1); // taking sides
-    expect(bond(w, 0, 4)).toBe(3);
+    expect(bond(w, 0, 4)).toBe(3); // a bystander who doesn't know the victim doesn't mind
     expect(bond(w, 1, 3)).toBe(LEVEL.friends);
-    expect([2, 3, 4].map((l) => w.respect[l * w.n])).toEqual([4, 2, 4]); // an immediate win, but no boost from the victim's friends
+    expect([2, 3, 4].map((l) => w.deference[l * w.n])).toEqual([4, 2, 4]); // they give way to the bully, except the victim's friends
+    expect([2, 3, 4].map((l) => w.respect[l * w.n])).toEqual([2, 2, 2]); // that's fear, not admiration
+  });
+
+  it('gives nothing for putting down someone you already outrank', () => {
+    const w = school();
+    w.deference[1 * w.n + 0] = 4; // 1 already gives way to 0
+    play(w, convo([0, 1, 2]), 0, 'putdown', 1);
+    expect(w.deference[2 * w.n + 0]).toBe(2);
   });
 
   it('has a friend of both believe the gossip and never back the bully, without always backing a stand-up', () => {
@@ -263,6 +285,125 @@ describe('bullying', () => {
     expect(works.fx.respect).toContainEqual({ from: 3, to: 0, d: -2 });
     expect(works.fx.bond).toContainEqual({ a: 0, b: 3, d: -2 });
     expect(fails.fx.respect).toContainEqual({ from: 3, to: 2, d: -1 });
+  });
+
+  it('collapses fear-backed Deference when a bully is stood up to, and only drops respect-backed Deference by 1', () => {
+    const w = school();
+    const c = convo([0, 1, 2, 3, 4]);
+    play(w, c, 0, 'putdown', 1);
+    w.deference[3 * w.n + 0] = 5; // fear: Respect 2
+    w.deference[4 * w.n + 0] = 4;
+    w.respect[4 * w.n + 0] = 4; // admiration
+    const [works] = CARDS.standup.outcomes({ w, c, me: 2, last: c.plays[0] }, 0, '');
+    expect(works.fx.deference).toContainEqual({ from: 3, to: 0, d: -3 });
+    expect(works.fx.deference).toContainEqual({ from: 4, to: 0, d: -1 });
+  });
+});
+
+describe('the pecking order', () => {
+  it('counts saying nothing back to a challenge as taking it', () => {
+    const w = school();
+    const c = convo([0, 1, 2]);
+    play(w, c, 0, 'tease', 1); // strangers: not affectionate, so a challenge
+    expect(c.challenge).toEqual({ by: 0, target: 1, card: 'tease' });
+    play(w, c, 2, 'ask', 0); // something else is said: 1 took it
+    expect(c.challenge).toBeUndefined();
+    expect(w.deference[1 * w.n + 0]).toBe(3); // 1 gives way to 0 more...
+    expect(w.deference[0 * w.n + 1]).toBe(1); // ...and 0 to 1 less
+    expect(w.deference[2 * w.n + 0]).toBe(3);
+    expect(w.deference[2 * w.n + 1]).toBe(1);
+    expect(w.challenges.map((x) => x.answer)).toEqual(['took']);
+  });
+
+  it('lets only the target fire back or laugh it off, right after the challenge', () => {
+    const w = school();
+    const c = convo([0, 1, 2]);
+    play(w, c, 0, 'tease', 1);
+    const ctx = (me: number): Ctx => ({ w, c, me, last: c.plays.at(-1)! });
+    expect(CARDS.fireback.targets(ctx(1), '')).toEqual([0]);
+    expect(CARDS.laughoff.targets(ctx(1), '')).toEqual([0]);
+    expect(CARDS.fireback.targets(ctx(2), '')).toEqual([]);
+  });
+
+  it('decides fire back by who the room likes and gives way to', () => {
+    const w = school();
+    const c = convo([0, 1, 2, 3]);
+    play(w, c, 0, 'tease', 1);
+    const ctx: Ctx = { w, c, me: 1, last: c.plays.at(-1)! };
+    w.people[1].abilities.humor = 0;
+    expect(fireBackOdds(ctx, 0)).toBe(3 / 6);
+    set(w, 2, 1, 3); // likes the target more
+    w.deference[3 * w.n + 0] = 4; // gives way to the challenger more
+    w.deference[3 * w.n + 1] = 2;
+    expect(fireBackOdds(ctx, 0)).toBe(3 / 6);
+    w.deference[3 * w.n + 0] = 2;
+    expect(fireBackOdds(ctx, 0)).toBe(4 / 6);
+  });
+
+  it('moves the winner of a challenge up a step and the loser down a step, for each watcher', () => {
+    const w = school();
+    const c = convo([0, 1, 2]);
+    w.deference[1 * w.n + 0] = 4; // 0 outranks 1 (4 vs 2)
+    w.deference[2 * w.n + 0] = 5;
+    w.deference[2 * w.n + 1] = 1;
+    w.respect[2 * w.n + 0] = 5; // admired, so no cascade
+    play(w, c, 0, 'tease', 1);
+    const [win] = CARDS.fireback.outcomes({ w, c, me: 1, last: c.plays.at(-1)! }, 0, '');
+    applyEffects(w, win.fx, 1, c.members);
+    expect([w.deference[1 * w.n + 0], w.deference[0 * w.n + 1]]).toEqual([3, 3]); // level now, not swapped
+    expect([w.deference[2 * w.n + 1], w.deference[2 * w.n + 0]]).toEqual([2, 4]);
+  });
+
+  it('ignores a challenge from far below: saying nothing back is not taking it', () => {
+    const w = school();
+    const c = convo([0, 1, 2]);
+    w.deference[0 * w.n + 1] = 4; // 1 outranks 0 by 2
+    play(w, c, 0, 'tease', 1);
+    play(w, c, 2, 'ask', 1);
+    expect(w.deference[0 * w.n + 1]).toBe(4);
+    expect(w.deference[2 * w.n + 0]).toBe(2);
+  });
+
+  it('makes disagreeing with what someone just said a challenge, even after others have responded', () => {
+    const w = school();
+    w.people[0].opinions[2] = 2;
+    w.people[1].opinions[2] = -2;
+    const c = convo([0, 1, 2]);
+    play(w, c, 0, 'opinion:2:1', -1);
+    play(w, c, 2, 'respond', 0);
+    play(w, c, 1, 'opinion:2:-1', -1);
+    expect(c.challenge).toEqual({ by: 1, target: 0, card: 'opinion' });
+  });
+
+  it('makes a put-down rude to bystanders who like the victim, and not to those who don\'t particularly', () => {
+    const w = school();
+    set(w, 2, 1, LEVEL.friendly); // 2 likes the victim
+    play(w, convo([0, 1, 2, 3]), 0, 'putdown', 1);
+    expect(bond(w, 0, 2)).toBe(-2); // a first impression, so doubled
+    expect(bond(w, 0, 3)).toBe(0); // 3 doesn't know the victim: an out-group victim
+  });
+
+  it('counts a watcher who outranks both of you double when the room decides', () => {
+    const w = school();
+    const c = convo([0, 1, 2]);
+    play(w, c, 0, 'tease', 1);
+    const ctx: Ctx = { w, c, me: 1, last: c.plays.at(-1)! };
+    w.people[1].abilities.humor = 0;
+    set(w, 2, 1, 3); // 2 likes the target more
+    expect(fireBackOdds(ctx, 0)).toBe(4 / 6);
+    w.deference[0 * w.n + 2] = 4; // and outranks them both
+    w.deference[1 * w.n + 2] = 4;
+    expect(fireBackOdds(ctx, 0)).toBe(5 / 6);
+  });
+
+  it('says yes to an invite sooner from someone they give way to', () => {
+    const w = school();
+    const c = convo([0, 1]);
+    set(w, 0, 1, 2);
+    const yes = () => CARDS.invite.outcomes({ w, c, me: 0, last: null }, 1, '')[0].success;
+    expect(yes()).toBe(false);
+    w.deference[1 * w.n + 0] = 4;
+    expect(yes()).toBe(true);
   });
 
   it('lets standing up to a put-down go before the bully can talk on', () => {

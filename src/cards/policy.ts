@@ -6,11 +6,11 @@
  *
  * What a student cares about comes from their hidden personality:
  * - Bond with people (everyone), a bit more with people they already like;
- * - their own Respect and Standing (more if they care about status);
+ * - their own Respect, Deference and Standing (more if they care about status);
  * - energy (more when they're running low);
  * - avoiding risk (more if Sensitive).
  */
-import { CALLS_FOR_ANSWER, CARDS, costOf, subjectOf, usesLeft, type Ctx, type Outcome } from './cards';
+import { CALLS_FOR_ANSWER, CARDS, costOf, disagreesWith, subjectOf, takeItFx, usesLeft, type Ctx, type Outcome } from './cards';
 import { ASK_OUT_BOND, BOND_MAX, CASUAL_CAP, CLOSE_FADE_AFTER_DAYS, FRIEND_FADE_AFTER_DAYS, LEVEL } from './rules';
 import { threadMove, threadWaitsFor, type MissKind } from './threads';
 import type { Person } from './types';
@@ -27,10 +27,26 @@ export interface Intent {
 
 /**
  * Bullying pays at once and costs later. The status-hungry (unless they're Warm) feel most of the pull;
- * everyone else sees through it. `seesThrough` is the share of the quick Respect they discount, and
- * `restraint` is how reluctant they are anyway. These are habits of the other students, not rules.
+ * everyone else sees through it. `seesThrough` is the share of the quick Deference they discount,
+ * `shrugsOff` the share of bystanders' dislike they don't mind, and `restraint` how reluctant they are
+ * anyway. These are habits of the other students, not rules.
  */
-const TEMPTATION = { tempted: { seesThrough: 0.9, restraint: 0.6 }, others: { seesThrough: 1, restraint: 0.8 } } as const;
+const TEMPTATION = { tempted: { seesThrough: 0.9, shrugsOff: 0.7, restraint: 0.3 }, others: { seesThrough: 1, shrugsOff: 0, restraint: 0.8 } } as const;
+
+/** How often people expect the target of a challenge to take it; otherwise they expect them to fire back. */
+const TAKES_IT = 0.5;
+
+/**
+ * What challenging `target` is worth to `me`, by the printed rules: they take it, or they fire back at the
+ * printed odds (which favor whoever the room likes and gives way to). So punching down earns nothing and
+ * punching up is a gamble.
+ */
+function challengeValue(ctx: Ctx, me: Person, target: number, gainShare = 1): number {
+  const answer = CARDS.fireback.outcomes({ ...ctx, me: target }, me.id, '');
+  const firedBack = answer.reduce((t, o) => t + o.p * utility(ctx, me, o.fx), 0);
+  // `gainShare`: how much of the hoped-for gain they count (people see through bullying's); the risk counts in full.
+  return TAKES_IT * gainShare * utility(ctx, me, takeItFx(ctx.w, ctx.c, me.id, target)) + (1 - TAKES_IT) * Math.min(0, firedBack) + (1 - TAKES_IT) * gainShare * Math.max(0, firedBack);
+}
 
 /** Who tends to which way of missing. */
 const MISSES: Record<MissKind, (T: Person['personality']) => boolean> = {
@@ -82,6 +98,11 @@ function respectValue(me: Person): number {
   return 0.3 + 0.35 * me.personality.statusDrive;
 }
 
+/** What one point of someone's Deference is worth to `me`: being given way to is status, pure and simple. */
+function deferenceValue(me: Person): number {
+  return 0.15 + 0.4 * me.personality.statusDrive;
+}
+
 /** How good a set of effects is for `me`. */
 export function utility(ctx: Ctx, me: Person, fx: Effects): number {
   let u = 0;
@@ -96,6 +117,10 @@ export function utility(ctx: Ctx, me: Person, fx: Effects): number {
     if (e.to === me.id) u += e.d * respectValue(me);
     // Someone I can't stand losing face is fine by me.
     else if (bond(ctx.w, me.id, e.to) <= -2) u -= e.d * 0.3;
+  }
+  for (const e of fx.deference) {
+    if (e.to === me.id) u += e.d * deferenceValue(me);
+    else if (bond(ctx.w, me.id, e.to) <= -2) u -= e.d * 0.2;
   }
   for (const e of fx.energy) if (e.id === me.id) u += e.d * energyValue(me);
   return u;
@@ -174,9 +199,24 @@ function bias(me: Person, key: string, ctx: Ctx, target: number, outcomes: Outco
     const grudge = bond(ctx.w, me.id, target) <= -2;
     b += (T.A === -1 ? 0.6 : 0) + 0.4 * T.statusDrive + (below ? 0.3 : -0.5) + (grudge ? 0.8 : 0) - (T.A === 1 ? 1 : 0);
     const pull = T.statusDrive === 2 && T.A !== 1 ? TEMPTATION.tempted : TEMPTATION.others;
-    const quickRespect = outcomes[0].fx.respect.reduce((sum, e) => (e.to === me.id && e.d > 0 ? sum + e.d : sum), 0);
-    b -= quickRespect * respectValue(me) * pull.seesThrough + pull.restraint;
+    // The quick win, and the target taking it: most people see through both.
+    const quick = outcomes[0].fx.deference.reduce((sum, e) => (e.to === me.id && e.d > 0 ? sum + e.d : sum), 0);
+    b -= quick * deferenceValue(me) * pull.seesThrough + pull.restraint;
+    const dislike = utility(ctx, me, { ...outcomes[0].fx, bond: outcomes[0].fx.bond.filter((e) => e.reaction), respect: [], deference: [], energy: [] });
+    b -= dislike * pull.shrugsOff;
+    b += challengeValue(ctx, me, target, 1 - pull.seesThrough);
   }
+  // A tease that isn't affectionate is a challenge: people expect the target to take it some of the time.
+  if (base === 'tease' && target >= 0 && bond(ctx.w, me.id, target) < LEVEL.friendly) b += challengeValue(ctx, me, target);
+  // Disagreeing with what someone just said is a mild challenge.
+  if (base === 'opinion') {
+    const [topic, stance] = key.split(':').slice(1).map(Number);
+    const rival = disagreesWith(ctx.c, ctx.c.plays, { card: 'opinion', actor: me.id, topic, stance });
+    if (rival >= 0) b += challengeValue(ctx, me, rival);
+  }
+  // Answering a challenge: what it's worth includes not having taken it.
+  const ch = ctx.c.challenge;
+  if (ch && ch.target === me.id && target === ch.by && ['fireback', 'laughoff', 'standup'].includes(base)) b -= utility(ctx, me, takeItFx(ctx.w, ctx.c, ch.by, me.id));
   return b;
 }
 

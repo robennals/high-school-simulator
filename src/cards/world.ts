@@ -4,7 +4,7 @@
  */
 import { ABILITIES, ABILITY_BUDGET, ABILITY_MAX_POINTS, HERITAGES, INTERESTS, LOOKS, LOOK_SHIRT_TOPICS, OPINION_TOPICS, type Ability, type Look } from '../sim/content';
 import { Rng, clamp } from '../sim/rng';
-import { BOND_MAX, BOND_MIN, CASUAL_CAP, ENERGY_MAX, ENERGY_WAKE, LEVEL, RESPECT_MAX, RESPECT_MIN, RESPECT_START } from './rules';
+import { BOND_MAX, BOND_MIN, CASUAL_CAP, CHALLENGE, DEFERENCE_MAX, DEFERENCE_MIN, DEFERENCE_START, ENERGY_MAX, ENERGY_WAKE, LEVEL, OUTRANKS_BY, RESPECT_MAX, RESPECT_MIN, RESPECT_START } from './rules';
 import { THREADS } from './threads.data';
 import type { Person, Personality, Quality, Side, World } from './types';
 
@@ -24,6 +24,15 @@ export function bond(w: World, a: number, b: number): number {
 
 export function respect(w: World, from: number, to: number): number {
   return w.respect[from * w.n + to];
+}
+
+export function deference(w: World, from: number, to: number): number {
+  return w.deference[from * w.n + to];
+}
+
+/** A outranks B when B gives way to A more than A gives way to B. */
+export function outranks(w: World, a: number, b: number): boolean {
+  return a !== b && deference(w, b, a) >= deference(w, a, b) + OUTRANKS_BY;
 }
 
 export function isFriend(w: World, a: number, b: number): boolean {
@@ -81,14 +90,29 @@ export interface Effects {
   /**
    * hearsay: not a first impression and not time together (you weren't there).
    * amongFriends: the depth rule doesn't apply (they already are Friends).
+   * reaction: a watcher's own reaction to the player, so it doesn't make anyone take sides.
    */
-  bond: { a: number; b: number; d: number; deep?: boolean; hearsay?: boolean; amongFriends?: boolean }[];
+  bond: { a: number; b: number; d: number; deep?: boolean; hearsay?: boolean; amongFriends?: boolean; reaction?: boolean }[];
   respect: { from: number; to: number; d: number }[];
+  deference: { from: number; to: number; d: number }[];
   energy: { id: number; d: number }[];
 }
 
 export function noEffects(): Effects {
-  return { bond: [], respect: [], energy: [] };
+  return { bond: [], respect: [], deference: [], energy: [] };
+}
+
+/**
+ * The cascade (dominance is fragile): each of `watchers` whose Deference to `who` is CHALLENGE.cascadeGap
+ * or more above their Respect for them drops straight to their Respect. Respect-backed Deference stays.
+ * Pure: adds the drops to `fx`.
+ */
+export function cascadeFx(w: World, who: number, watchers: number[], fx: Effects) {
+  for (const l of watchers) {
+    if (l === who) continue;
+    const gap = deference(w, l, who) - respect(w, l, who);
+    if (gap >= CHALLENGE.cascadeGap) fx.deference.push({ from: l, to: who, d: -gap });
+  }
 }
 
 /**
@@ -135,7 +159,7 @@ export function applyEffects(w: World, fx: Effects, actor: number, present: numb
     if (d > 0 && !e.amongFriends && (!e.deep || !mutual)) next = Math.min(next, Math.max(now, CASUAL_CAP));
     setBond(w, e.a, e.b, next);
     // Taking sides.
-    if (d < 0 && (e.a === actor || e.b === actor)) {
+    if (d < 0 && !e.reaction && (e.a === actor || e.b === actor)) {
       const victim = e.a === actor ? e.b : e.a;
       for (const p of present) {
         if (p === actor || p === victim) continue;
@@ -149,6 +173,11 @@ export function applyEffects(w: World, fx: Effects, actor: number, present: numb
     if (e.from === e.to) continue;
     const k = e.from * n + e.to;
     w.respect[k] = clamp(w.respect[k] + e.d, RESPECT_MIN, RESPECT_MAX);
+  }
+  for (const e of fx.deference) {
+    if (e.from === e.to) continue;
+    const k = e.from * n + e.to;
+    w.deference[k] = clamp(w.deference[k] + e.d, DEFERENCE_MIN, DEFERENCE_MAX);
   }
   for (const e of fx.energy) {
     const p = w.people[e.id];
@@ -263,6 +292,8 @@ export function createWorld(opts: WorldOptions): World {
     day: 0,
     bond: new Int8Array(n * n),
     respect: new Int8Array(n * n).fill(RESPECT_START),
+    deference: new Int8Array(n * n).fill(DEFERENCE_START),
+    rank: new Int16Array(n),
     met: new Uint8Array(n * n),
     contact: new Int16Array(n * n).fill(-1),
     deepContact: new Int16Array(n * n).fill(-1),
@@ -278,6 +309,9 @@ export function createWorld(opts: WorldOptions): World {
       return s;
     }),
     standingHistory: [],
+    rankHistory: [],
+    fearHistory: [],
+    challenges: [],
     knows: new Uint8Array(n * n),
     openedUp: new Uint8Array(n * n),
     threads: THREADS,
