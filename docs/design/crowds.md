@@ -64,6 +64,40 @@ choice:
 - **The middle path** — a main crowd most days and another some days — is
   what about a third of students do, and the rules let it work: being part
   of two crowds means two groups that back you.
+- **Chemistry makes exploring worth it** (below): you can't tell who you'd
+  really click with until you've spent a few days with them.
+
+## Chemistry: explore or exploit
+
+How well two people would get on is mostly hidden at first. Each pair has a
+fixed, mutual **chemistry** from −3 to +3 (`src/scenes/chemistry.ts`):
+
+- **Shared interests:** +1 each, up to +2.
+- **Opinions:** +1 if they agree on more things they feel strongly about than
+  they disagree on (by 2 or more), −1 the other way.
+- **An unpredictable click:** −2 to +2.
+
+What it does:
+
+- **It sets the pace.** Each day together you get closer on a 6 − chemistry
+  or more on a d6: quick with someone you click with, never with someone you
+  don't.
+- **Friends need some chemistry.** Real moments (both opening up) only happen
+  with chemistry 0 or more, and more often the higher it is. You can get
+  Friendly with anyone, but not real friends.
+
+**You find it out by spending time together:** unknown (?) at first; after a
+day together, a guess that can be off by one (✦✦?); after three days, for
+sure, with a line when it's notable ("you really get on: you're both into
+anime"). ✦✦✦ really click, ✦✦ click, ✦ some, · nothing much, ⊘ don't click.
+
+This is what makes friendships across crowds worth exploring: the stranger at
+the next table might be someone you'd really click with, and the only way to
+know is to spend lunches finding out — lunches that don't go to your crowd.
+
+Results (no player, 16 weeks): friend pairs share an interest 46–49% of the
+time, against 33–34% for any two students, the homophily research finds; 4.3–4.5
+friends per student.
 
 ## Why these rules
 

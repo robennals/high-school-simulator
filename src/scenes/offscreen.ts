@@ -7,6 +7,7 @@ import { BULLYING, CHALLENGE, LEVEL } from '../cards/rules';
 import { newStory } from '../cards/convo';
 import { SHOWS, applyEffects, bond, deference, isFriend, noEffects, together, outranks } from '../cards/world';
 import type { World } from '../cards/types';
+import { CHEMISTRY, chemistry } from './chemistry';
 import { recomputeStanding, weekly } from '../cards/school';
 import { contestWon, crowdPull, crowds, crowdsOf, letsIn, loyalty, offscreenSplits, side, teams, usualTables } from './crowds';
 
@@ -16,10 +17,10 @@ export { usualTables };
 export const OFFSCREEN = {
   /** How strongly people go back to yesterday's lunch table. */
   usualTable: 6,
-  /** Each day at a table, each pair gets closer on this or more on a d6 (casual: stops at Friendly, by the depth rule). */
-  closerOn: 5,
-  /** Friendly pairs (Bond 4+) have a real moment 1 day in this many: both open up, Bond +2. */
-  deepOneIn: 20,
+  /** Each day at a table, each pair gets closer on this minus their chemistry, or more, on a d6 (casual: stops at Friendly, by the depth rule). */
+  closerOn: 6,
+  /** Friendly pairs (Bond 4+) with chemistry 0 or more have a real moment (1 + chemistry) days in this many: both open up, Bond +2. */
+  deepOneIn: 30,
   /** Each day at a table, each student shows what they're good at 1 day in this many... */
   showOneIn: 8,
   /** ...and it lands on (their best ability) in 6; watchers who value that quality respect them 1 more. */
@@ -93,10 +94,13 @@ export function tableLife(w: World, table: number[], player = -1) {
   for (let i = 0; i < table.length; i++)
     for (let j = i + 1; j < table.length; j++) {
       const [a, b] = [table[i], table[j]];
-      if (bond(w, a, b) >= LEVEL.friendly && w.rng.int(OFFSCREEN.deepOneIn) === 0) {
+      // Chemistry sets the pace: closer on (closerOn − chemistry) or more, and real moments only with
+      // some chemistry, more often the more there is.
+      const chem = chemistry(w, a, b);
+      if (bond(w, a, b) >= LEVEL.friendly && chem >= CHEMISTRY.friendsFrom && w.rng.int(OFFSCREEN.deepOneIn) <= chem) {
         w.openedUp[a * w.n + b] = w.openedUp[b * w.n + a] = 1;
         fx.bond.push({ a, b, d: 2, deep: true });
-      } else if (1 + w.rng.int(6) >= OFFSCREEN.closerOn) fx.bond.push({ a, b, d: 1 });
+      } else if (1 + w.rng.int(6) >= OFFSCREEN.closerOn - chem) fx.bond.push({ a, b, d: 1 });
     }
   applyEffects(w, fx, -1, table);
   for (const me of table) show(w, table, me);

@@ -6,6 +6,7 @@
 import { LEVEL } from '../cards/rules';
 import { bond, friendsOf, outranks, respect } from '../cards/world';
 import { activityName, first, place, type Game } from './game';
+import { chemistrySign } from './chemistry';
 import { backers, crowds, crowdsOf, everyoneIn, letsIn, strengthIn, teams } from './crowds';
 import { MOVES } from './types';
 
@@ -25,7 +26,8 @@ function toYou(g: Game, id: number): string {
   const b = bond(g.w, g.you, id);
   const heart = b >= LEVEL.friends ? '♥♥' : b >= LEVEL.friendly ? '♥' : b <= LEVEL.cool ? '✗' : '';
   const rank = outranks(g.w, id, g.you) ? '▲' : outranks(g.w, g.you, id) ? '▼' : '';
-  return heart + rank;
+  const chem = chemistrySign(g.w, g.found, g.you, id);
+  return heart + rank + (chem === '?' ? '' : chem);
 }
 
 export function schoolMap(g: Game): string {
@@ -37,6 +39,7 @@ export function schoolMap(g: Game): string {
     '═══ The School Map ═══',
     'Crowds (who usually sits together), highest first. ★ leads the crowd. Each person: name #place (outranks N, respected by N).',
     'Toward you: ♥ likes you, ♥♥ friend, ✗ dislikes you, ▲ outranks you, ▼ you outrank them.',
+    'How well you get on (once you’ve spent time together; ? means a guess): ✦✦✦ really click, ✦✦ click, ✦ some, · nothing much, ⊘ don’t click.',
   ];
   for (const [t, ids] of list) {
     const lead = c.leader.get(t)!;

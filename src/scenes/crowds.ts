@@ -26,7 +26,7 @@ export const CROWD = {
   /** ...changes by this much. */
   driftBond: -1,
   /** Off-screen: an eligible status-hungry student splits off on a Sunday with this chance per point of drive. */
-  splitChancePerDrive: 0.05,
+  splitChancePerDrive: 0.03,
 } as const;
 
 // ---------------------------------------------------------------- where people sit

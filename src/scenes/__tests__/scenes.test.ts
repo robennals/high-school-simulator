@@ -4,6 +4,7 @@ import { Rng } from '../../sim/rng';
 import { SCENES } from '../data';
 import { available, fill, oddsOf, startScene, step, type SceneRun } from '../engine';
 import { chances } from '../roll';
+import { chemistry, chemistrySign, inCommon, newDiscovery, spendDay } from '../chemistry';
 import { backers, belongings, contestWon, crowdPull, crowds, letsIn, loyalty, recordLunch, side, splitOff, strengthIn, usualTables, weekWith } from '../crowds';
 import { newGame, playDay } from '../game';
 import type { Place, SceneTemplate } from '../types';
@@ -256,3 +257,40 @@ describe('crowds', () => {
     expect(bond(w, 1, 2)).toBe(0); // 2 was there all week
   });
 });
+
+describe('chemistry', () => {
+  it('is fixed, mutual and between −3 and 3, and higher for people who share interests', () => {
+    const w = createWorld({ students: 120, seed: 9 });
+    let shared = 0;
+    let sharedN = 0;
+    let none = 0;
+    let noneN = 0;
+    for (let a = 0; a < w.n; a++)
+      for (let b = a + 1; b < w.n; b++) {
+        const v = chemistry(w, a, b);
+        expect(v).toBe(chemistry(w, b, a));
+        expect(v).toBeGreaterThanOrEqual(-3);
+        expect(v).toBeLessThanOrEqual(3);
+        if (inCommon(w, a, b)) [shared, sharedN] = [shared + v, sharedN + 1];
+        else [none, noneN] = [none + v, noneN + 1];
+      }
+    expect(shared / sharedN).toBeGreaterThan(none / noneN + 0.5);
+  });
+
+  it('is found out by spending days together: unknown, then a guess, then for sure', () => {
+    const w = createWorld({ students: 20, seed: 2 });
+    const found = newDiscovery();
+    const rng = new Rng(1);
+    expect(chemistrySign(w, found, 0, 5)).toBe('?');
+    expect(spendDay(w, found, 0, 5, rng)).toBeNull();
+    expect(chemistrySign(w, found, 0, 5).endsWith('?')).toBe(true);
+    expect(Math.abs(found.guess.get(5)! - chemistry(w, 0, 5))).toBeLessThanOrEqual(1);
+    expect(spendDay(w, found, 0, 5, rng)).toBeNull(); // the same day counts once
+    w.day = 1;
+    spendDay(w, found, 0, 5, rng);
+    w.day = 2;
+    expect(spendDay(w, found, 0, 5, rng)).toBe('known');
+    expect(chemistrySign(w, found, 0, 5).endsWith('?')).toBe(false);
+  });
+});
+

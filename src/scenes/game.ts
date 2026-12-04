@@ -14,6 +14,7 @@ import { available, fill, oddsOf, startScene, step, type SceneRun } from './engi
 import { CROWD, activityName, backers, belongings, crowds, letsIn, placeInCrowd, recordLunch, splitOff, takeNews, weekWith } from './crowds';
 import { lunchTables, practice, seat, sunday, tableLife, usualTables } from './offscreen';
 import { MOVES, type Place, type SceneTemplate } from './types';
+import { chemistry, chemistrySign, inCommon, newDiscovery, spendDay, type Discovery } from './chemistry';
 
 /** How the game talks to whoever is playing: a person at a terminal, or a bot. */
 export interface Player {
@@ -30,6 +31,8 @@ export interface Game {
   seen: Map<string, number>;
   /** Yesterday's standings, to say what changed. */
   last?: { over: Set<number>; under: Set<number>; place: number };
+  /** What you've found out about your chemistry with people, by spending time with them. */
+  found: Discovery;
 }
 
 /** The chance the storyteller deals a scene, by place (otherwise it's a quiet moment). */
@@ -40,7 +43,7 @@ const SCENE_REST_DAYS = 6;
 export function newGame(seed: number): Game {
   const w = createWorld({ students: 200, seed });
   joinActivities(w);
-  return { w, you: 0, rng: new Rng(seed * 7919 + 1), seen: new Map() };
+  return { w, you: 0, rng: new Rng(seed * 7919 + 1), seen: new Map(), found: newDiscovery() };
 }
 
 /** A name to show: the first name, plus as much of the last name as it takes to tell them apart. */
@@ -56,7 +59,9 @@ const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 /** How you feel about someone, as a tag: "Maya (friend)". */
 function tagged(g: Game, id: number): string {
   const b = bond(g.w, g.you, id);
-  return `${first(g, id)}${b >= LEVEL.friends ? ' (friend)' : b >= LEVEL.friendly ? ' (friendly)' : b <= LEVEL.cool ? ' (cool to you)' : ''}`;
+  const how = b >= LEVEL.friends ? 'friend' : b >= LEVEL.friendly ? 'friendly' : b <= LEVEL.cool ? 'cool to you' : '';
+  const chem = chemistrySign(g.w, g.found, g.you, id);
+  return `${first(g, id)} (${how ? `${how}, ` : ''}${chem})`;
 }
 
 /** Names only, the people you know first: "Maya (friend), Leo and 3 more". */
@@ -81,8 +86,12 @@ function describe(g: Game, ids: number[]): string {
   const look = looks.find((l) => looks.filter((x) => x === l).length * 2 > looks.length);
   const acts = ppl.map((q) => q.activity).filter((a): a is string => !!a);
   const act = acts.find((a) => acts.filter((x) => x === a).length * 2 > ppl.length);
-  const top = Math.max(...ids.map((id) => w.standing[id]));
-  const status = top >= 5 ? 'some of the most popular kids in school' : top <= 2 ? 'low-key, nobody you’ve heard of' : '';
+  // How this group stands among all the lunch tables, by its members' average place on the ladder.
+  const avg = (xs: number[]) => xs.reduce((t, id) => t + place(g, id), 0) / xs.length;
+  const all = [...crowds(w).members.values()].map(avg).sort((x, y) => x - y);
+  const mine = avg(ids);
+  const better = all.filter((x) => x < mine).length;
+  const status = all.length && better < 3 ? 'one of the most popular crowds' : all.length && better >= (2 * all.length) / 3 ? 'low-key, nobody you’ve heard of' : '';
   const pairs = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => [a, b] as const));
   const tight = pairs.length > 0 && pairs.every(([a, b]) => bond(w, a, b) >= LEVEL.friends);
   // Body language: an outgoing, warm kid looks up and makes room; an edgy, status-hungry one sizes you up.
@@ -160,16 +169,31 @@ export async function playScene(g: Game, run: SceneRun, p: Player) {
 }
 
 /** A quiet moment: time with someone here, a little closer. */
+/** A quiet moment: time with someone here, closer if you click (and nowhere if you really don't). */
 function quiet(g: Game, present: number[], p: Player) {
   if (!present.length) return;
   const o = g.rng.pick(present);
-  const what = g.rng.pick(['the math test', 'a video everyone’s watching', 'the cafeteria pizza', 'weekend plans', 'nothing much', 'a teacher’s weird tie']);
-  p.say(`  You and ${first(g, o)} talk about ${what}.`);
-  applyEffects(g.w, { ...noEffects(), bond: [{ a: g.you, b: o, d: 1 }] }, g.you, [g.you, o]);
+  const chem = chemistry(g.w, g.you, o);
+  const shared = inCommon(g.w, g.you, o);
+  const what = shared && g.rng.chance(0.6) ? shared : g.rng.pick(['the math test', 'a video everyone’s watching', 'the cafeteria pizza', 'weekend plans', 'nothing much', 'a teacher’s weird tie']);
+  p.say(`  You and ${first(g, o)} talk about ${what}.${chem <= -1 ? ' It doesn’t really go anywhere.' : ''}`);
+  if (chem >= 0) applyEffects(g.w, { ...noEffects(), bond: [{ a: g.you, b: o, d: 1 }] }, g.you, [g.you, o]);
+}
+
+/** Spend the day with these people: you find out a little more about how well you get on. */
+function getToKnow(g: Game, present: number[], p: Player) {
+  for (const o of present) {
+    if (spendDay(g.w, g.found, g.you, o, g.rng) !== 'known') continue;
+    const chem = chemistry(g.w, g.you, o);
+    const shared = inCommon(g.w, g.you, o);
+    if (chem >= 2) p.say(`  ✦ You and ${first(g, o)} really get on${shared ? `: you’re both into ${shared}` : ''}.`);
+    else if (chem <= -1) p.say(`  ⊘ You and ${first(g, o)} just don’t click.`);
+  }
 }
 
 async function slot(g: Game, place: Place, present: number[], p: Player) {
   together(g.w, [g.you, ...present]);
+  getToKnow(g, present, p);
   const run = deal(g, place, present);
   if (run) await playScene(g, run, p);
   else quiet(g, present, p);
