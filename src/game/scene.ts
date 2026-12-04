@@ -6,8 +6,18 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { Look } from '../sim/content';
-import type { Student } from '../sim/types';
+import type { Look, ShirtStyle } from '../sim/content';
+import type { Gender } from '../sim/types';
+
+/** What the scene needs to draw someone. Students in either simulation fit it. */
+export interface Person3D {
+  id: number;
+  gender: Gender;
+  look: Look;
+  shirtStyle: ShirtStyle;
+  skin: number;
+  hair: number;
+}
 import { LOOK_COLORS } from './looks';
 
 export { LOOK_COLORS } from './looks';
@@ -297,30 +307,30 @@ export class SchoolScene {
 
   /**
    * Mark the people the player has met, so they're easy to spot in a crowd: their name above their
-   * head and a ring at their feet — green if they like you, red if they don't, blue otherwise (so
-   * they don't look like the dark place labels).
+   * head, with a bar for how much they like you (`like`, 0 to 1), and a ring at their feet. Green if
+   * they like you, red if they don't, orange if they've no strong feelings.
    */
-  setKnown(people: Map<number, { name: string; tone: KnownTone }>) {
+  setKnown(people: Map<number, { name: string; tone: KnownTone; like: number }>) {
     this.known = people;
     for (const [id, f] of this.figures) this.applyMark(id, f.group);
   }
 
-  private known = new Map<number, { name: string; tone: KnownTone }>();
+  private known = new Map<number, { name: string; tone: KnownTone; like: number }>();
   private applyMark(id: number, group: THREE.Group) {
     const info = this.known.get(id);
     const old = group.getObjectByName('known');
-    const key = info ? `${info.name}|${info.tone}` : '';
+    const key = info ? `${info.name}|${info.tone}|${info.like.toFixed(2)}` : '';
     if (old && old.userData.key === key) return;
     if (old) group.remove(old);
     if (!info) return;
-    const color = { friend: 0x2f9e6e, cool: 0xd9483b, neutral: 0x3d7bd9 }[info.tone];
+    const color = TONE_COLORS[info.tone];
     const mark = new THREE.Group();
     mark.name = 'known';
     mark.userData.key = key;
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 20), new THREE.MeshBasicMaterial({ color, depthWrite: false, transparent: true, opacity: 0.9 }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.04;
-    const tag = labelSprite(info.name, { friend: 'rgba(47,158,110,0.92)', cool: 'rgba(217,72,59,0.92)', neutral: 'rgba(61,123,217,0.92)' }[info.tone], 0.026);
+    const tag = knownSprite(info.name, info.like, `#${color.toString(16).padStart(6, '0')}`);
     tag.position.y = 1.9;
     // Hovering or clicking the ring or name counts as pointing at the person.
     ring.userData.person = id;
@@ -354,7 +364,7 @@ export class SchoolScene {
 
   // ---------------------------------------------------------------- figures
 
-  private buildFigure(s: Student, isPlayer: boolean): THREE.Group {
+  private buildFigure(s: Person3D, isPlayer: boolean): THREE.Group {
     const g = new THREE.Group();
     // The shirt is the top half of the body; its color says which crowd they're with.
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.5, 7), new THREE.MeshLambertMaterial({ color: LOOK_COLORS[s.look], flatShading: true }));
@@ -396,7 +406,7 @@ export class SchoolScene {
     return g;
   }
 
-  private figure(s: Student, playerId: number): Figure {
+  private figure(s: Person3D, playerId: number): Figure {
     let f = this.figures.get(s.id);
     if (!f) {
       const group = this.buildFigure(s, s.id === playerId);
@@ -413,7 +423,7 @@ export class SchoolScene {
    * Put people where they are. Everyone else is already there; only the player walks.
    * Anyone not listed is hidden (gone home, or somewhere we're not showing).
    */
-  setSpots(students: Student[], spots: Map<number, Spot>, playerId: number) {
+  setSpots(students: Person3D[], spots: Map<number, Spot>, playerId: number) {
     for (const [id, spot] of spots) {
       const f = this.figure(students[id], playerId);
       f.target = spot.pos.clone();
@@ -432,12 +442,12 @@ export class SchoolScene {
   }
 
   /** Lunch: everyone at their cafeteria tables. */
-  setSeating(students: Student[], tables: number[][], playerId: number) {
+  setSeating(students: Person3D[], tables: number[][], playerId: number) {
     this.setSpots(students, this.lunchSpots(tables), playerId);
   }
 
   /** Show the player at the cafeteria door, about to choose a table. */
-  placePlayerAtDoor(playerId: number, student: Student) {
+  placePlayerAtDoor(playerId: number, student: Person3D) {
     const f = this.figure(student, playerId);
     f.target = new THREE.Vector3(11.8, 0, 22.5);
     f.group.position.copy(f.target);
@@ -445,7 +455,7 @@ export class SchoolScene {
   }
 
   /** Rebuild someone's figure after they change clothes. */
-  refreshFigure(student: Student) {
+  refreshFigure(student: Person3D) {
     const f = this.figures.get(student.id);
     if (!f) return;
     const isPlayer = !!f.group.getObjectByName('star');
@@ -558,6 +568,33 @@ export class SchoolScene {
   }
 
   /** Highlight a table (e.g. the one you're sitting at). */
+  /** Light up some people (a group the player is looking at) with a yellow ring at their feet; null clears it. */
+  highlight(ids: readonly number[] | null) {
+    for (const f of this.figures.values()) {
+      const old = f.group.getObjectByName('highlight');
+      if (old) f.group.remove(old);
+    }
+    for (const id of ids ?? []) {
+      const f = this.figures.get(id);
+      if (!f) continue;
+      // Wider than the dark disc each figure stands on, and drawn over it.
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.9, 28), new THREE.MeshBasicMaterial({ color: 0xffd23f, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 }));
+      ring.name = 'highlight';
+      ring.renderOrder = 10;
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.1;
+      f.group.add(ring);
+    }
+  }
+
+  /** Where some people are standing, on average (to fly the camera to them), or null if none are shown. */
+  centerOf(ids: readonly number[]): THREE.Vector3 | null {
+    // Where they're heading, not where they are: people may still be walking to their spot.
+    const at = ids.map((id) => this.figures.get(id)?.target).filter((p): p is THREE.Vector3 => !!p);
+    if (!at.length) return null;
+    return at.reduce((t, p) => t.add(p), new THREE.Vector3()).divideScalar(at.length);
+  }
+
   markTable(ti: number | null) {
     if (ti === null) {
       this.marker.visible = false;
@@ -678,7 +715,7 @@ const LEGWEAR = new THREE.MeshLambertMaterial({ color: 0x34405a, flatShading: tr
  * Below the shirt: straight pant legs for boys, a flared skirt over bare legs for girls — a silhouette
  * you can tell apart from across the room.
  */
-function lowerBody(s: Student): THREE.Mesh[] {
+function lowerBody(s: Person3D): THREE.Mesh[] {
   const parts: THREE.Mesh[] = [];
   if (s.gender === 'boy') {
     for (const x of [-0.13, 0.13]) {
@@ -704,6 +741,44 @@ function lowerBody(s: Student): THREE.Mesh[] {
 export type KnownTone = 'friend' | 'neutral' | 'cool';
 
 /** A text tag that floats in the scene and stays the same small size on screen however close the camera is. */
+/** Colors for how someone feels about the player: green likes you, orange no strong feelings, red dislikes you. */
+const TONE_COLORS: Record<KnownTone, number> = { friend: 0x2f9e6e, neutral: 0xe8912d, cool: 0xd9483b };
+
+/** A name tag for someone the player has met, with a bar underneath for how much they like the player (0 to 1). */
+function knownSprite(name: string, like: number, color: string): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d')!;
+  const font = 'bold 44px Trebuchet MS, sans-serif';
+  ctx.font = font;
+  const w = Math.max(220, Math.ceil(ctx.measureText(name).width) + 40);
+  canvas.width = w;
+  canvas.height = 104;
+  ctx.font = font;
+  ctx.fillStyle = 'rgba(29,36,51,0.85)';
+  ctx.beginPath();
+  ctx.roundRect(0, 0, w, 104, 18);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name, 20, 36);
+  // The bar: an empty track, filled as far as they like you.
+  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.beginPath();
+  ctx.roundRect(20, 70, w - 40, 18, 9);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(20, 70, Math.max(18, (w - 40) * like), 18, 9);
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, sizeAttenuation: false }));
+  const height = 0.036;
+  sprite.scale.set((height * w) / 104, height, 1);
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
 function labelSprite(text: string, background: string, height: number): THREE.Sprite {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;

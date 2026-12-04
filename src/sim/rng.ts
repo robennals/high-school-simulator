@@ -6,6 +6,18 @@ export class Rng {
     this.state = seed >>> 0 || 1;
   }
 
+  /** Where the sequence has got to, for saving a game. */
+  get position(): number {
+    return this.state;
+  }
+
+  /** Carry on a sequence from a saved position. */
+  static at(position: number): Rng {
+    const rng = new Rng(1);
+    rng.state = position;
+    return rng;
+  }
+
   next(): number {
     let t = (this.state = (this.state + 0x6d2b79f5) >>> 0);
     t = Math.imul(t ^ (t >>> 15), t | 1);

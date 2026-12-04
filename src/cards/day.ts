@@ -57,8 +57,8 @@ export function runSemester(w: World, weeks: number) {
 /**
  * People arrive in random order. If there's room where one of their Friends is, they go there;
  * otherwise to the table (or spot) they like best: the most Bond with the people already there, people
- * who dress like them, and anyone whose shirt draws them. Rule: people who
- * are Cool with you won't make room; a table of strangers may leave you out.
+ * who dress like them, especially with a conversation prompt on their shirt. Rule: a table won't make
+ * room if its most popular member, or half of it, can't stand you; a table of strangers may leave you out.
  */
 function seat(w: World, spots: number, cap: number, aloneOk: boolean): number[][] {
   const tables: number[][] = Array.from({ length: spots }, () => []);
@@ -74,7 +74,6 @@ function seat(w: World, spots: number, cap: number, aloneOk: boolean): number[][
         // Boys and girls mostly hang out with their own.
         if (w.people[o].gender === me.gender) s += 1.2;
         if (drawnBy(w, id, o)) s += 0.4;
-        if (w.people[o].shirt.style === 'hoodie') s -= 0.2;
       }
       return s / Math.sqrt(t.length) - 0.05 * t.length;
     });
@@ -99,9 +98,26 @@ function seat(w: World, spots: number, cap: number, aloneOk: boolean): number[][
   return tables.filter((t) => t.length);
 }
 
-/** Whether a table makes room for `joiner`: not if anyone there is Cool with them; strangers may leave them out (1 in 10, with an edgy, status-hungry member above them). */
-function makesRoom(w: World, table: number[], joiner: number): boolean {
-  if (table.some((o) => bond(w, o, joiner) <= -2)) return false;
+/**
+ * Whether a table (or group) shuts `joiner` out, and why: its most popular member can't stand them
+ * (♥ −2 or lower), or at least half the table can't. One or two people who dislike you don't keep you
+ * out of a table that's otherwise fine with you.
+ */
+export function shutOut(w: World, table: number[], joiner: number): { by: number[]; why: 'leader' | 'most' } | null {
+  const haters = table.filter((o) => bond(w, o, joiner) <= -2);
+  if (!haters.length) return null;
+  const top = Math.max(...table.map((o) => w.standing[o]));
+  const leaders = haters.filter((o) => w.standing[o] === top);
+  if (leaders.length) return { by: leaders, why: 'leader' };
+  return haters.length * 2 >= table.length ? { by: haters, why: 'most' } : null;
+}
+
+/**
+ * Whether a table makes room for `joiner`: not if it shuts them out (`shutOut`); a table of strangers may
+ * leave them out too (1 in 10, with an edgy, status-hungry member above them).
+ */
+export function makesRoom(w: World, table: number[], joiner: number): boolean {
+  if (shutOut(w, table, joiner)) return false;
   if (table.some((o) => bond(w, o, joiner) >= LEVEL.acquaintances)) return true;
   // A table of strangers: an edgy, status-hungry member may leave out someone below them.
   const gatekeeper = table.find((o) => {
@@ -153,18 +169,13 @@ export function runLunch(w: World, tables: number[][], skip?: number[]) {
 }
 
 /** Seats in each class section, in a fixed order (decided once): your neighbors are next to you. */
-const seating = new WeakMap<World, number[][][]>();
 function classSeats(w: World): number[][][] {
-  let s = seating.get(w);
-  if (!s) {
-    s = w.sections.map((sec) => {
-      const bySection: number[][] = [];
-      for (let id = 0; id < w.n; id++) (bySection[sec[id]] ??= []).push(id);
-      return bySection.map((ids) => w.rng.shuffle(ids));
-    });
-    seating.set(w, s);
-  }
-  return s;
+  w.classSeats ??= w.sections.map((sec) => {
+    const bySection: number[][] = [];
+    for (let id = 0; id < w.n; id++) (bySection[sec[id]] ??= []).push(id);
+    return bySection.map((ids) => w.rng.shuffle(ids));
+  });
+  return w.classSeats;
 }
 
 /** In class, now and then someone whispers to the person next to them: a short conversation, teacher present. */
@@ -283,7 +294,7 @@ export function isGrounded(w: World, id: number): boolean {
   return grounded(w, id);
 }
 
-/** Two practices earn a card: another Brag/Help for your best skill, or getting really into a hobby. */
+/** Two practices make you better: your best skill goes up a step (to 5), or you get really into a hobby. */
 function practice(w: World, id: number) {
   const p = w.people[id];
   if (++p.practiceProgress < 2) return;
@@ -292,8 +303,7 @@ function practice(w: World, id: number) {
   if (hobby && w.rng.chance(0.5)) p.interests.set(hobby[0], 2);
   else {
     const best = ABILITIES.reduce((b, a) => (p.abilities[a] > p.abilities[b] ? a : b), ABILITIES[0]);
-    if (p.abilities[best] >= 3) p.earned.set(`brag:${best}`, Math.min(2, (p.earned.get(`brag:${best}`) ?? 0) + 1));
-    else if (p.abilities[best] < 5) p.abilities[best]++;
+    if (p.abilities[best] < 5) p.abilities[best]++;
   }
 }
 

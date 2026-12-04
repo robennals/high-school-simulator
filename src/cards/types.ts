@@ -1,5 +1,6 @@
 /** The card-rules simulation's data: people, the world, stories and conversations. */
-import type { Ability, Interest, Look, ShirtStyle } from '../sim/content';
+import type { Ability, Interest, Look } from '../sim/content';
+import type { Spoken } from './lines';
 import type { Rng } from '../sim/rng';
 import type { Thread, ThreadMove, ThreadState } from './threads';
 
@@ -26,10 +27,13 @@ export interface Personality {
   admires: [Quality, Quality];
 }
 
+/**
+ * A shirt is in a style (the person's look) and either plain or with a conversation prompt on it (what
+ * the prompt is depends on the style: a sports event, a band…). A prompt makes them easy to talk to, and
+ * easy to pick on.
+ */
 export interface Shirt {
-  style: ShirtStyle;
-  /** For a fan shirt: the opinion topic it's about. */
-  topic: number | null;
+  prompt: boolean;
 }
 
 export interface Person {
@@ -65,10 +69,10 @@ export interface Person {
   openUpsThisWeek: number;
   /** Favors owed to them: debtor id → day it's forgotten. */
   favors: Map<number, number>;
-  /** How many times each card has been used today (by card key). */
+  /** How many times each card has been played today (by card key): for the one-story-a-day rule. */
   used: Map<string, number>;
-  /** Extra copies earned by practice: card key → extra. */
-  earned: Map<string, number>;
+  /** Things to talk about this person chose to stop keeping up with (card keys), to make room. */
+  dropped: Set<string>;
   practiceProgress: number;
   /** Last evening's day card (repeating one gives less). */
   lastEvening: string | null;
@@ -136,6 +140,8 @@ export interface World {
   /** Couples, for the realism report: who, when they got together, and when they broke up (−1 if still together). */
   romances: { a: number; b: number; start: number; end: number }[];
   /** Which class section each person is in, per period. */
+  /** Who sits next to whom in each class period: decided the first day, then fixed. */
+  classSeats?: number[][][];
   sections: Int16Array[];
   /** Friend pairs (Bond 8+) at the end of week 4, for measuring how many friendships last. */
   friendsWeek4?: Uint8Array;
@@ -165,6 +171,8 @@ export interface WeekTrackers {
 /** One card played in a conversation. */
 export interface Play {
   card: string;
+  /** The whole card key, such as `talk:anime`: the repeat rule compares it. */
+  key: string;
   actor: number;
   /** −1 for a card to the table. */
   target: number;
@@ -182,6 +190,26 @@ export interface Play {
   personal?: boolean;
   /** For jokes and other rolls: whether it worked. */
   success?: boolean;
+  /** For a card settled by dice: the roll. */
+  roll?: Roll;
+  /** For a question: what it's about, if it's about their shirt's prompt or something they love. */
+  about?: 'shirt' | 'love';
+}
+
+/**
+ * What a card needs on two dice to land: the total of two dice plus every modifier must reach `need`.
+ * Each modifier says why, so the card can print it (Talking about something they love: +1).
+ */
+export interface Check {
+  need: number;
+  mods: { why: string; d: number }[];
+}
+
+/** Two dice, as rolled, with the check they were rolled against. */
+export interface Roll {
+  dice: [number, number];
+  check: Check;
+  landed: boolean;
 }
 
 export interface Convo {
@@ -191,7 +219,11 @@ export interface Convo {
   private: boolean;
   /** A teacher is in the room: attacks cost 2 more. */
   teacher: boolean;
+  /** Only the player rolls dice: everyone else's cards that would roll just land (the table rules). */
+  playerRollsOnly?: boolean;
   plays: Play[];
+  /** What each play said, in words, fixed when it was said (lines.ts). */
+  said: Spoken[];
   /** The thread under way, if there is one. */
   thread?: ThreadState;
 }

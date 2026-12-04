@@ -556,10 +556,11 @@ export class Game {
   private markKnownPeople() {
     const w = this.world;
     const me = playerOf(w);
-    const marks = new Map<number, { name: string; tone: KnownTone }>();
+    const marks = new Map<number, { name: string; tone: KnownTone; like: number }>();
     for (const id of me.rels.keys()) {
       const g = this.regard(id);
-      marks.set(id, { name: nameFor(w, id), tone: !g ? 'neutral' : g.like >= 15 ? 'friend' : g.like <= -15 ? 'cool' : 'neutral' });
+      const like = g ? Math.min(1, Math.max(0, (g.like + 100) / 200)) : 0.5;
+      marks.set(id, { name: nameFor(w, id), tone: !g ? 'neutral' : g.like >= 15 ? 'friend' : g.like <= -15 ? 'cool' : 'neutral', like });
     }
     this.scene.setKnown(marks);
   }

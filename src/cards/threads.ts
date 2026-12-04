@@ -8,7 +8,7 @@
 import type { Interest } from '../sim/content';
 import { OPEN_UPS_PER_WEEK, THREAD } from './rules';
 import type { Convo, Play, World } from './types';
-import { bond } from './world';
+import { bond, friendsOf } from './world';
 
 /** What can start a thread: the card, and what it's about. */
 export type ThreadEntry = { card: 'talk'; interest: Interest } | { card: 'ask'; question: string } | { card: 'openup' };
@@ -41,6 +41,8 @@ export interface Thread {
   choices: Readonly<Record<1 | 3 | 5, Exits>>;
   /** The owner's deflection when the friend goes deeper than the friendship allows. */
   tooSoon: Readonly<Record<3 | 5, string>>;
+  /** Only told by someone with at most this many Friends (a story about having no real friends here). */
+  tellerFriendsAtMost?: number;
 }
 
 /** Where a conversation is in a thread. */
@@ -74,7 +76,9 @@ export function hasHeard(w: World, thread: Thread, owner: number, friend: number
 
 /** The thread that is true of this person, for this way in: always the same one. */
 function threadOf(w: World, person: number, card: ThreadEntry['card'], interest?: Interest): Thread | undefined {
-  const fits = w.threads.filter(({ entry }) => entry.card === card && (entry.card !== 'talk' || entry.interest === interest));
+  // Only stories that are true of them: someone with plenty of friends isn't lonely here.
+  const friends = friendsOf(w, person).length;
+  const fits = w.threads.filter(({ entry, tellerFriendsAtMost }) => entry.card === card && (entry.card !== 'talk' || entry.interest === interest) && (tellerFriendsAtMost === undefined || friends <= tellerFriendsAtMost));
   return fits.length ? fits[person % fits.length] : undefined;
 }
 
@@ -114,8 +118,8 @@ export function threadMove(w: World, c: Convo, me: number, arg: string): ThreadM
     if (ownersTurn(s.next)) return undefined; // exits are the friend's
     return { ...at, move: arg === 'wrap' ? 'wrap' : arg === 'miss:0' ? 0 : 1 };
   }
-  const needs = s.next === 3 || s.next === 5 ? THREAD.needsBond[s.next] : undefined;
-  return { ...at, move: needs !== undefined && bond(w, at.owner, me) < needs ? 'tooSoon' : 'on' };
+  // Going on is a roll for the friend (cards.ts): falling flat makes it 'tooSoon'.
+  return { ...at, move: 'on' };
 }
 
 /**
@@ -140,6 +144,12 @@ export function advanceThread(w: World, c: Convo, p: Play) {
   // However it ended, they've had that conversation, unless it was too soon: then there's a next time.
   if (was && was.friend >= 0 && was.thread !== c.thread?.thread && m?.move !== 'tooSoon') w.threadsHeard.add(heardKey(was.thread, was.owner, was.friend));
   else if (m && over && m.move !== 'tooSoon') w.threadsHeard.add(heardKey(m.thread, m.owner, m.friend));
+}
+
+/** What kind of miss a move was. Only for misses (move 0 or 1) at the friend's turns. */
+export function threadMissKind(m: ThreadMove): MissKind {
+  if (typeof m.move !== 'number' || (m.turn !== 1 && m.turn !== 3 && m.turn !== 5)) throw new Error(`${m.thread.id} turn ${m.turn}: not a miss`);
+  return m.thread.choices[m.turn].misses[m.move].kind;
 }
 
 /** The words of a move, and the owner's reaction when it ends the thread. */

@@ -1,8 +1,10 @@
-/** Entry point: title screen → profile → loading → the game. */
+/** Entry point: title screen → profile → loading → the game (on the card rules, src/play). */
 import { runDay, seatLunch } from '../sim/day';
 import { createWorld } from '../sim/generate';
-import { createCharacter } from './create';
-import { Game } from './game';
+import { chooseProfile } from '../play/profile';
+import { CardGame } from '../play/game';
+import { CARD_TIPS, CARD_WELCOME } from '../play/tips';
+import { loadGame } from '../play/save';
 import { titleSpots } from './places';
 import { SchoolScene } from './scene';
 import { wireButtonSounds } from './sfx';
@@ -29,11 +31,20 @@ async function start() {
   const scene = backdrop();
   for (;;) {
     document.body.className = 'title';
-    const choice = await titleScreen(ui);
-    const coach = new Coach(choice === 'tutorial');
-    if (choice === 'tutorial') await showWelcome();
+    const saved = await loadGame().catch(() => null);
+    const choice = await titleScreen(ui, saved?.label ?? null);
+    if (choice === 'continue' && saved) {
+      document.body.className = '';
+      loadingScreen(ui, 'Opening your school…');
+      await nextFrame();
+      await new CardGame(ui, scene, { save: saved }, new Coach(false, CARD_TIPS)).run();
+      return;
+    }
+    // In the tutorial, a coach explains each thing the first time you meet it.
+    const coach = new Coach(choice === 'tutorial', CARD_TIPS);
+    if (choice === 'tutorial') await showWelcome(CARD_WELCOME);
     document.body.className = 'creating';
-    const setup = await createCharacter(ui, coach);
+    const setup = await chooseProfile(ui, coach);
     if (!setup) {
       coach.dispose();
       continue; // back to the title screen
@@ -41,7 +52,9 @@ async function start() {
     document.body.className = '';
     loadingScreen(ui, 'Building your school…');
     await nextFrame();
-    const game = new Game(ui, scene, setup, coach);
+    // ?npcs=table runs your conversations on the table rules: only you roll, the others draw from their decks.
+    const npcs = new URLSearchParams(location.search).get('npcs') === 'table' ? 'table' : 'ai';
+    const game = new CardGame(ui, scene, { profile: setup, npcs }, coach);
     await game.run();
     return;
   }
