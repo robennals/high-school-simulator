@@ -4,7 +4,7 @@ import { Rng } from '../../sim/rng';
 import { SCENES } from '../data';
 import { available, fill, oddsOf, startScene, step, type SceneRun } from '../engine';
 import { chances } from '../roll';
-import { backers, contestWon, crowdPull, crowds, letsIn, recordLunch, side, splitOff, usualTables } from '../crowds';
+import { backers, belongings, contestWon, crowdPull, crowds, letsIn, recordLunch, side, splitOff, strengthIn, usualTables } from '../crowds';
 import { newGame, playDay } from '../game';
 import type { Place, SceneTemplate } from '../types';
 
@@ -183,7 +183,7 @@ describe('crowds', () => {
     const w = school();
     for (const p of [0, 2, 3, 4]) w.deference[p * w.n + 1] = 4;
     w.deference[9 * w.n + 1] = 5; // an outsider looks up to the leader
-    crowdPull(w, crowds(w));
+    crowdPull(w);
     expect(w.deference[9 * w.n + 0]).toBe(3);
     expect(w.deference[9 * w.n + 5]).toBe(2); // not in that crowd
   });
@@ -202,5 +202,26 @@ describe('crowds', () => {
     expect(c.members.get(c.of[0])).toEqual([0, 3, 4]);
     expect(c.leader.get(c.of[0])).toBe(0);
     expect(bond(w, 1, 0)).toBe(-2);
+  });
+
+  it('lets you belong to a crowd and a team, each as core, regular or on the edge', () => {
+    const w = school();
+    for (const p of [0, 5, 6, 7, 8]) w.people[p].activity = 'robotics';
+    for (let p = 1; p < w.n; p++) if (![5, 6, 7, 8].includes(p)) w.people[p].activity = null;
+    like(w, 0, 1, 8);
+    like(w, 0, 2, 8); // two Friends in the crowd: core
+    like(w, 0, 5, 4);
+    like(w, 0, 6, 4); // two people on the team like you: regular
+    const groups = belongings(w, 0);
+    expect(groups.map((b) => [b.kind, b.strength])).toEqual([['crowd', 'core'], ['team', 'regular']]);
+    expect(strengthIn(w, 0, [0, 7, 8])).toBe('edge');
+  });
+
+  it('has a team back its own against outsiders, like a crowd', () => {
+    const w = school();
+    for (const p of [5, 9]) w.people[p].activity = 'band';
+    w.people[0].activity = null;
+    const c = crowds(w);
+    expect(side(w, c, 9, 5, 0)).toBe(1); // 9 and 5 are in band together; 0 isn't
   });
 });

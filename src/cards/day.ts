@@ -161,7 +161,7 @@ function classes(w: World, from: number, to: number) {
 
 // ---------------------------------------------------------------- after school, evenings, weekends
 
-function joinActivities(w: World) {
+export function joinActivities(w: World) {
   for (const p of w.people) {
     const options = ACTIVITIES.filter((a) => (!a.gender || a.gender === p.gender) && p.abilities[a.ability] >= 3 && (a.interest === null || p.interests.has(a.interest) || p.abilities[a.ability] >= 4));
     if (options.length && w.rng.chance(0.7)) p.activity = w.rng.pick(options).id;

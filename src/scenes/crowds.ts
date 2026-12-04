@@ -4,6 +4,7 @@
  * replaced. Every rule here is one sentence in the rulebook.
  */
 import { LEVEL } from '../cards/rules';
+import { ACTIVITIES } from '../sim/content';
 import type { World } from '../cards/types';
 import { applyEffects, bond, deference, isFriend, noEffects } from '../cards/world';
 
@@ -44,6 +45,23 @@ export function recordLunch(w: World) {
   cache.delete(w);
 }
 
+// ---------------------------------------------------------------- crowd news
+
+/** What happened to the crowds this week, in words, for the Sunday report. */
+const news = new WeakMap<World, string[]>();
+const nameOf = (w: World, id: number) => w.people[id].name;
+/** An activity's name ("boys soccer"). */
+export const activityName = (id: string) => ACTIVITIES.find((a) => a.id === id)?.name ?? id;
+function report(w: World, line: string) {
+  news.set(w, [...(news.get(w) ?? []), line]);
+}
+/** This week's crowd news, and start a new week. */
+export function takeNews(w: World): string[] {
+  const out = news.get(w) ?? [];
+  news.set(w, []);
+  return out;
+}
+
 // ---------------------------------------------------------------- the crowds
 
 export interface Crowds {
@@ -54,8 +72,16 @@ export interface Crowds {
 }
 
 const cache = new WeakMap<World, Crowds>();
-/** Each crowd's leader (rule 2): they stay leader until they're beaten in front of the crowd, or leave. */
-const leaders = new WeakMap<World, Map<number, number>>();
+/**
+ * Who leads (rule 2), held like a title: a leader keeps it wherever the crowd sits, and through a day away,
+ * until they're beaten in front of the crowd — or two crowds merge and the other leader is given way to more.
+ */
+const titles = new WeakMap<World, Set<number>>();
+const titlesOf = (w: World) => {
+  let t = titles.get(w);
+  if (!t) titles.set(w, (t = new Set()));
+  return t;
+};
 
 /** Rule 1 and 2: who's in which crowd, and who leads each. */
 export function crowds(w: World): Crowds {
@@ -82,14 +108,24 @@ export function crowds(w: World): Crowds {
       members.delete(t);
       for (const id of ids) of[id] = -1;
     }
+  // A crowd is led by the leader in it; if two leaders are in it (crowds merged), whoever it gives way to
+  // more keeps the title; a crowd with no leader gets one: whoever it gives way to most.
+  const held = titlesOf(w);
+  // Someone who no longer has a crowd no longer leads one.
+  for (const m of held) if (of[m] < 0) held.delete(m);
   const leader = new Map<number, number>();
-  const before = leaders.get(w) ?? new Map<number, number>();
   for (const [t, ids] of members) {
-    const was = before.get(t);
-    // A new crowd, or the leader left: whoever the crowd gives way to most.
-    leader.set(t, was !== undefined && ids.includes(was) ? was : leaderOf(w, ids));
+    const in_ = ids.filter((m) => held.has(m));
+    const lead = in_.length ? leaderOf(w, ids, in_) : leaderOf(w, ids);
+    for (const m of in_)
+      if (m !== lead) {
+        held.delete(m);
+        // Crowds take the first week to settle; after that, a merge is news.
+        if (w.day >= 7) report(w, `${nameOf(w, m)}’s crowd merged into ${nameOf(w, lead)}’s, and ${nameOf(w, lead)} leads it.`);
+      }
+    held.add(lead);
+    leader.set(t, lead);
   }
-  leaders.set(w, leader);
   const c = { of, members, leader };
   cache.set(w, c);
   return c;
@@ -100,9 +136,9 @@ function given(w: World, ids: number[], id: number): number {
   return ids.reduce((s, o) => (o === id ? s : s + deference(w, o, id)), 0);
 }
 
-/** Rule 2: the member the others give way to most (ties: higher on the ladder). */
-export function leaderOf(w: World, ids: number[]): number {
-  return ids.reduce((a, b) => (given(w, ids, b) > given(w, ids, a) || (given(w, ids, b) === given(w, ids, a) && w.rank[b] > w.rank[a]) ? b : a));
+/** Rule 2: of `among` (by default everyone in the crowd), the one the crowd gives way to most (ties: higher on the ladder). */
+export function leaderOf(w: World, ids: number[], among = ids): number {
+  return among.reduce((a, b) => (given(w, ids, b) > given(w, ids, a) || (given(w, ids, b) === given(w, ids, a) && w.rank[b] > w.rank[a]) ? b : a));
 }
 
 /**
@@ -110,6 +146,15 @@ export function leaderOf(w: World, ids: number[]): number {
  * you at least as much as to them, and you lead it now. Call after the contest, with everyone who saw it.
  */
 export function contestWon(w: World, winner: number, loser: number, watchers: number[]) {
+  const team = [...teams(w).values()].find((tm) => tm.leader === loser && tm.members.includes(winner));
+  if (team) {
+    const saw = team.members.filter((m) => m !== winner && m !== loser && watchers.includes(m)).length;
+    if (saw >= CROWD.minSize - 1 && given(w, team.members, winner) >= given(w, team.members, loser)) {
+      teamLeaders.get(w)!.set(team.activity, winner);
+      report(w, `${nameOf(w, winner)} took over ${activityName(team.activity)} from ${nameOf(w, loser)}.`);
+      w.tally.set('takeovers', (w.tally.get('takeovers') ?? 0) + 1);
+    }
+  }
   const c = crowds(w);
   const t = c.of[winner];
   if (t < 0 || c.of[loser] !== t || c.leader.get(t) !== loser) return;
@@ -118,6 +163,9 @@ export function contestWon(w: World, winner: number, loser: number, watchers: nu
   const saw = crowd.filter((m) => m !== winner && m !== loser && watchers.includes(m)).length;
   if (saw * 2 < crowd.length - 2 || given(w, crowd, winner) < given(w, crowd, loser)) return;
   c.leader.set(t, winner);
+  titlesOf(w).delete(loser);
+  titlesOf(w).add(winner);
+  report(w, `${nameOf(w, winner)} took over ${nameOf(w, loser)}’s crowd, in front of everyone.`);
   w.tally.set('takeovers', (w.tally.get('takeovers') ?? 0) + 1);
 }
 
@@ -137,34 +185,31 @@ export function letsIn(w: World, c: Crowds, table: number, joiner: number): bool
 
 /**
  * Who a watcher sides with in a contest between `a` and `b`: +1 for a, −1 for b, 0 for neither.
- * Friends back friends; then a crowd backs its own against outsiders (rule 4); otherwise it's who they like
- * and give way to more.
+ * Friends back friends; then a group (crowd or team) backs its own against outsiders (rule 4); otherwise
+ * it's who they like and give way to more.
  */
 export function side(w: World, c: Crowds, watcher: number, a: number, b: number): number {
   const fa = isFriend(w, watcher, a);
   const fb = isFriend(w, watcher, b);
   if (fa !== fb) return fa ? 1 : -1;
-  const mine = c.of[watcher];
-  if (mine >= 0) {
-    const ca = c.of[a] === mine;
-    const cb = c.of[b] === mine;
-    if (ca !== cb) return ca ? 1 : -1;
-  }
+  const ga = shareGroup(w, c, watcher, a);
+  const gb = shareGroup(w, c, watcher, b);
+  if (ga !== gb) return ga ? 1 : -1;
   return Math.sign(bond(w, watcher, a) - bond(w, watcher, b) + deference(w, watcher, a) - deference(w, watcher, b));
 }
 
 /**
- * Rule 5, each Sunday: your crowd's reputation rubs off on you. An outsider's Deference to each crowd member
- * moves 1 toward their Deference to that crowd's leader.
+ * Rule 5, each Sunday: your strongest group's reputation rubs off on you. An outsider's Deference to you
+ * moves 1 toward their Deference to that group's leader.
  */
-export function crowdPull(w: World, c: Crowds) {
+export function crowdPull(w: World) {
   const fx = noEffects();
-  for (const [t, ids] of c.members) {
-    const lead = c.leader.get(t)!;
+  for (let m = 0; m < w.n; m++) {
+    const g = belongings(w, m)[0];
+    if (!g || g.leader === m) continue;
     for (let o = 0; o < w.n; o++) {
-      if (c.of[o] === t) continue;
-      const toLead = deference(w, o, lead);
-      for (const m of ids) if (m !== lead) fx.deference.push({ from: o, to: m, d: Math.sign(toLead - deference(w, o, m)) });
+      if (o === m || g.members.includes(o)) continue;
+      fx.deference.push({ from: o, to: m, d: Math.sign(deference(w, o, g.leader) - deference(w, o, m)) });
     }
   }
   applyEffects(w, fx, -1, []);
@@ -204,7 +249,9 @@ export function splitOff(w: World, id: number, who: number[], spots: number): bo
   applyEffects(w, fx, id, [lead, ...movers]);
   cache.delete(w);
   // Whoever split off leads the new crowd.
-  crowds(w).leader.set(t, id);
+  titlesOf(w).add(id);
+  report(w, `${nameOf(w, id)} split off from ${nameOf(w, lead)}’s crowd, taking ${who.map((m) => nameOf(w, m)).join(' and ')}.`);
+  cache.delete(w);
   w.tally.set('splits', (w.tally.get('splits') ?? 0) + 1);
   return true;
 }
@@ -219,4 +266,76 @@ export function offscreenSplits(w: World, spots: number, skip: number[] = []) {
     const who = backers(w, c, id).filter((b) => !skip.includes(b));
     if (drive && who.length >= CROWD.splitBackers && w.rng.chance(drive * CROWD.splitChancePerDrive)) splitOff(w, id, who, spots);
   }
+}
+
+// ---------------------------------------------------------------- teams, and belonging to several groups
+
+/** A team: everyone in the same after-school activity. Its leader is chosen and kept like a crowd's (rule 2). */
+export interface Team {
+  activity: string;
+  members: number[];
+  leader: number;
+}
+
+const teamLeaders = new WeakMap<World, Map<string, number>>();
+
+export function teams(w: World): Map<string, Team> {
+  const byActivity = new Map<string, number[]>();
+  for (const p of w.people) if (p.activity) byActivity.set(p.activity, [...(byActivity.get(p.activity) ?? []), p.id]);
+  let lead = teamLeaders.get(w);
+  if (!lead) teamLeaders.set(w, (lead = new Map()));
+  const out = new Map<string, Team>();
+  for (const [activity, members] of byActivity) {
+    if (members.length < CROWD.minSize) continue;
+    const was = lead.get(activity);
+    const leader = was !== undefined && members.includes(was) ? was : leaderOf(w, members);
+    lead.set(activity, leader);
+    out.set(activity, { activity, members, leader });
+  }
+  return out;
+}
+
+/**
+ * How strongly you belong to a group: **core** with 2+ of your Friends in it, **regular** with 2+ people in
+ * it who like you (Friendly or closer), otherwise **on the edge**.
+ */
+export type Strength = 'core' | 'regular' | 'edge';
+export function strengthIn(w: World, id: number, members: number[]): Strength {
+  const others = members.filter((m) => m !== id);
+  if (others.filter((m) => isFriend(w, id, m)).length >= 2) return 'core';
+  if (others.filter((m) => bond(w, id, m) >= LEVEL.friendly).length >= 2) return 'regular';
+  return 'edge';
+}
+
+/** One group someone belongs to: their lunch crowd or their team. */
+export interface Belonging {
+  kind: 'crowd' | 'team';
+  /** The crowd's table, or the team's activity. */
+  key: number | string;
+  members: number[];
+  leader: number;
+  strength: Strength;
+}
+
+const RANK: Record<Strength, number> = { core: 2, regular: 1, edge: 0 };
+
+/** Every group `id` belongs to, strongest first (a crowd before a team when equally strong). */
+export function belongings(w: World, id: number): Belonging[] {
+  const out: Belonging[] = [];
+  const c = crowds(w);
+  if (c.of[id] >= 0) {
+    const members = c.members.get(c.of[id])!;
+    out.push({ kind: 'crowd', key: c.of[id], members, leader: c.leader.get(c.of[id])!, strength: strengthIn(w, id, members) });
+  }
+  const act = w.people[id].activity;
+  const team = act ? teams(w).get(act) : undefined;
+  if (team) out.push({ kind: 'team', key: team.activity, members: team.members, leader: team.leader, strength: strengthIn(w, id, team.members) });
+  return out.sort((a, b) => RANK[b.strength] - RANK[a.strength]);
+}
+
+/** Whether two people share a group: the same lunch crowd or the same team. */
+export function shareGroup(w: World, c: Crowds, a: number, b: number): boolean {
+  if (c.of[a] >= 0 && c.of[a] === c.of[b]) return true;
+  const act = w.people[a].activity;
+  return !!act && act === w.people[b].activity;
 }

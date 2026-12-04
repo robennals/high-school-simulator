@@ -8,14 +8,14 @@ import { newStory } from '../cards/convo';
 import { SHOWS, applyEffects, bond, deference, isFriend, noEffects, together, outranks } from '../cards/world';
 import type { World } from '../cards/types';
 import { recomputeStanding, weekly } from '../cards/school';
-import { contestWon, crowdPull, crowds, letsIn, offscreenSplits, side, usualTables } from './crowds';
+import { contestWon, crowdPull, crowds, letsIn, offscreenSplits, side, teams, usualTables } from './crowds';
 
 export { usualTables };
 
 /** The dice the other students play by, all in one place. */
 export const OFFSCREEN = {
   /** How strongly people go back to yesterday's lunch table. */
-  usualTable: 4.5,
+  usualTable: 6,
   /** Each day at a table, each pair gets closer on this or more on a d6 (casual: stops at Friendly, by the depth rule). */
   closerOn: 5,
   /** Friendly pairs (Bond 4+) have a real moment 1 day in this many: both open up, Bond +2. */
@@ -25,6 +25,8 @@ export const OFFSCREEN = {
   /** ...and it lands on (their best ability) in 6; watchers who value that quality respect them 1 more. */
   /** A status-hungry student challenges a rival at the table: chance per day per point of drive (+1 if edgy). */
   challengePerDrive: 1 / 30,
+  /** How strongly people want to sit where their crowd's leader is sitting. */
+  followLeader: 3,
   /** Taking on your own crowd's leader is rarer: this share of the usual chance, and only for the very status-hungry. */
   leaderChallengeShare: 0.25,
   /** Rivals: not Friends, and within this many places in rank. */
@@ -41,10 +43,7 @@ export const OFFSCREEN = {
 export function seat(w: World, spots: number, cap: number, skip: number[] = [], habit?: Int16Array): number[][] {
   const tables: number[][] = Array.from({ length: spots }, () => []);
   const c = crowds(w);
-  // A crowd forms around its leader: leaders sit down first, at their crowd's table.
-  const lead = new Set(c.leader.values());
-  const order = w.rng.shuffle([...Array(w.n).keys()].filter((p) => !skip.includes(p))).sort((a, b) => Number(lead.has(b)) - Number(lead.has(a)));
-  for (const id of order) {
+  for (const id of w.rng.shuffle([...Array(w.n).keys()].filter((p) => !skip.includes(p)))) {
     const me = w.people[id];
     let scores = tables.map((t) => {
       if (t.length >= cap) return -Infinity;
@@ -55,6 +54,8 @@ export function seat(w: World, spots: number, cap: number, skip: number[] = [], 
       for (const o of t) {
         const b = bond(w, id, o);
         s += (b > 0 ? (b * b) / 8 : b / 2) + (w.people[o].gender === me.gender ? 1.2 : 0);
+        // ...and a crowd sits where its leader sits.
+        if (c.of[id] >= 0 && o === c.leader.get(c.of[id])) s += OFFSCREEN.followLeader;
       }
       return s / Math.sqrt(t.length) - 0.05 * t.length;
     });
@@ -174,10 +175,28 @@ export function offscreenLunch(w: World, skip: number[] = []): number[][] {
   return tables;
 }
 
+/**
+ * After school, Monday to Thursday: each team practices in small groups, with the same dice as a lunch
+ * table. The player (`player`), if on a team, practices in one of the groups, without off-screen contests.
+ * Returns the player's teammates in that group.
+ */
+export function practice(w: World, player = -1): number[] {
+  let mine: number[] = [];
+  for (const team of teams(w).values()) {
+    const ids = w.rng.shuffle([...team.members]);
+    for (let i = 0; i < ids.length; i += 6) {
+      const group = ids.slice(i, i + 6);
+      tableLife(w, group, player);
+      if (group.includes(player)) mine = group.filter((p) => p !== player);
+    }
+  }
+  return mine;
+}
+
 /** Sunday: the school's weekly rules, then crowd reputations rub off (crowd rule 5), then any splits (rule 6). */
 export function sunday(w: World, skip: number[] = []) {
   weekly(w);
-  crowdPull(w, crowds(w));
+  crowdPull(w);
   offscreenSplits(w, lunchTables(w), skip);
   recomputeStanding(w);
 }

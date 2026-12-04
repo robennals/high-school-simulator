@@ -4,14 +4,15 @@
  * quiet moment; the rest of the school lives its own day off-screen.
  */
 import { CHALLENGE, ENERGY_MAX, ENERGY_WAKE, ENERGY_WAKE_PHONE, ENERGY_WAKE_RESTED, LEVEL } from '../cards/rules';
+import { joinActivities } from '../cards/day';
 import { recomputeStanding } from '../cards/school';
 import type { World } from '../cards/types';
 import { applyEffects, bond, createWorld, friendsOf, isFriend, noEffects, outranks, together } from '../cards/world';
 import { Rng } from '../sim/rng';
 import { SCENES } from './data';
 import { available, fill, oddsOf, startScene, step, type SceneRun } from './engine';
-import { crowds, letsIn, placeInCrowd, recordLunch } from './crowds';
-import { lunchTables, seat, sunday, tableLife, usualTables } from './offscreen';
+import { activityName, belongings, crowds, letsIn, placeInCrowd, recordLunch, takeNews } from './crowds';
+import { lunchTables, practice, seat, sunday, tableLife, usualTables } from './offscreen';
 import { MOVES, type Place, type SceneTemplate } from './types';
 
 /** How the game talks to whoever is playing: a person at a terminal, or a bot. */
@@ -38,6 +39,7 @@ const SCENE_REST_DAYS = 6;
 
 export function newGame(seed: number): Game {
   const w = createWorld({ students: 200, seed });
+  joinActivities(w);
   return { w, you: 0, rng: new Rng(seed * 7919 + 1), seen: new Map() };
 }
 
@@ -218,10 +220,14 @@ export async function playDay(g: Game, p: Player) {
     if (friend !== undefined) {
       p.say(`\nAfter school you hang out with ${first(g, friend)}.`);
       applyEffects(w, { ...noEffects(), bond: [{ a: g.you, b: friend, d: 2 }] }, g.you, [g.you, friend]);
-    } else if (me.activity) {
-      const team = g.rng.shuffle(w.people.filter((q) => q.activity === me.activity && q.id !== g.you).map((q) => q.id)).slice(0, 6);
-      p.say(`\nAfter school: ${me.activity} practice.`);
-      await slot(g, 'practice', team, p);
+    }
+    // Teams practice Monday to Thursday (you skip yours if you're hanging out).
+    if (dow < 4) {
+      const team = practice(w, friend === undefined ? g.you : -1);
+      if (friend === undefined && me.activity) {
+        p.say(`\nAfter school: ${activityName(me.activity)} practice, with ${names(g, team)}.`);
+        await slot(g, 'practice', team, p);
+      }
     }
     // The evening.
     const evenings = ['Homework (grades up)', 'Rest (wake with more ⚡)', 'Scroll your phone (hear gossip, wake tired)'];
@@ -246,10 +252,13 @@ export async function playDay(g: Game, p: Player) {
   recomputeStanding(w);
   if (dow === 6) {
     sunday(w, [g.you]);
-    p.say(`\n━━ End of week ${Math.floor(w.day / 7) + 1} ━━\n${ladder(g)}`);
+    const crowdNews = takeNews(w);
+    p.say(`\n━━ End of week ${Math.floor(w.day / 7) + 1} ━━\n${ladder(g)}${crowdNews.length ? `\nCrowd news:\n${crowdNews.map((l) => `  • ${l}`).join('\n')}` : ''}`);
   }
   w.day++;
 }
+
+export { activityName };
 
 /** The crowd that usually sits with these people: "Ethan's crowd", "your crowd", or nothing for a loose group. */
 function crowdName(g: Game, ids: number[]): string {
@@ -279,8 +288,12 @@ export function board(g: Game): string {
   const friends = friendsOf(w, g.you).map((id) => first(g, id));
   const c = crowds(w);
   const inCrowd = placeInCrowd(w, c, g.you);
-  const lead = c.leader.get(c.of[g.you]);
-  const crowd = !inCrowd ? 'no crowd yet' : lead === g.you ? `you lead your crowd of ${inCrowd.of + 1}` : `in ${first(g, lead!)}’s crowd, outranking ${inCrowd.outrank} of the other ${inCrowd.of}`;
+  const groups = belongings(w, g.you).map((b) => {
+    const name = b.kind === 'team' ? activityName(String(b.key)) : b.leader === g.you ? 'your own crowd' : `${first(g, b.leader)}’s crowd`;
+    const where = b.kind === 'crowd' && inCrowd && b.leader !== g.you ? `, outranking ${inCrowd.outrank} of ${inCrowd.of}` : b.kind === 'team' && b.leader === g.you ? ', you lead it' : '';
+    return `${name} (${b.strength === 'edge' ? 'on the edge' : b.strength}${where})`;
+  });
+  const crowd = groups.length ? groups.join(' + ') : 'no group yet';
   return `You: #${place(g)} of ${w.n}${tied ? ` (tied with ${tied})` : ''}, outrank ${w.rank[g.you]} · ${crowd} · ⚡${w.people[g.you].energy} · grades ${w.people[g.you].grades}/10 · friends: ${friends.length ? friends.join(', ') : 'none yet'}`;
 }
 

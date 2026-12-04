@@ -5,8 +5,8 @@
  */
 import { LEVEL } from '../cards/rules';
 import { bond, friendsOf, outranks, respect } from '../cards/world';
-import { first, place, type Game } from './game';
-import { crowds, letsIn } from './crowds';
+import { activityName, first, place, type Game } from './game';
+import { crowds, letsIn, strengthIn, teams } from './crowds';
 import { MOVES } from './types';
 
 /** Someone respects you when their Respect for you is at least this (it starts at 2). */
@@ -41,12 +41,18 @@ export function schoolMap(g: Game): string {
   for (const [t, ids] of list) {
     const lead = c.leader.get(t)!;
     const members = [...ids].sort((a, b) => place(g, a) - place(g, b)).map((id) => `${id === lead ? '★' : ''}${id === g.you ? 'YOU' : first(g, id)} #${place(g, id)} (${w.rank[id]}, ${respectedBy(g, id)})${id !== g.you && toYou(g, id) ? ` ${toYou(g, id)}` : ''}`);
-    const name = t === c.of[g.you] ? 'Your crowd' : `${first(g, lead)}’s crowd`;
+    const name = t === c.of[g.you] ? `Your crowd (you: ${strengthIn(w, g.you, ids)})` : `${first(g, lead)}’s crowd`;
     const shut = t !== c.of[g.you] && !letsIn(w, c, t, g.you) ? ' · no room for you' : '';
     lines.push(`• ${name}${shut}: ${members.join(', ')}`);
   }
   const loners = [...c.of.keys()].filter((id) => id !== g.you && c.of[id] < 0).map((id) => first(g, id));
   if (loners.length) lines.push(`• No crowd: ${loners.join(', ')}`);
+  lines.push('', 'Teams and clubs (★ leads it). Your strength in each group: core = 2+ friends in it, regular = 2+ people in it like you, on the edge = neither.');
+  for (const team of teams(w).values()) {
+    const yours = team.members.includes(g.you) ? ` · you: ${strengthIn(w, g.you, team.members)}` : '';
+    const top = [...team.members].sort((a, b) => place(g, a) - place(g, b)).slice(0, 6).map((id) => `${id === team.leader ? '★' : ''}${id === g.you ? 'YOU' : first(g, id)} #${place(g, id)}`);
+    lines.push(`• ${activityName(team.activity)} (${team.members.length})${yours}: ${top.join(', ')}${team.members.length > 6 ? ', …' : ''}${team.members.includes(team.leader) && !top.some((t) => t.startsWith('★')) ? ` · led by ${first(g, team.leader)}` : ''}`);
+  }
   const over: string[] = [];
   const under: string[] = [];
   const fans: string[] = [];
