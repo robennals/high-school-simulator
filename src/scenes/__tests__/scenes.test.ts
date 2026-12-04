@@ -4,7 +4,8 @@ import { Rng } from '../../sim/rng';
 import { SCENES } from '../data';
 import { available, fill, oddsOf, startScene, step, type SceneRun } from '../engine';
 import { chances } from '../roll';
-import { chemistry, chemistrySign, inCommon, newDiscovery, spendDay } from '../chemistry';
+import { chemistry, honesty, inCommon } from '../chemistry';
+import { chemistrySign, newDiscovery, openedUpTo, profile, spendDay, spills, trustNote } from '../knowing';
 import { backers, belongings, contestWon, crowdPull, crowds, letsIn, loyalty, recordLunch, side, splitOff, strengthIn, usualTables, weekWith } from '../crowds';
 import { newGame, playDay } from '../game';
 import type { Place, SceneTemplate } from '../types';
@@ -175,9 +176,10 @@ describe('crowds', () => {
   it('has a crowd back its own against outsiders, and friends back friends first', () => {
     const w = school();
     const c = crowds(w);
-    expect(side(w, c, 2, 0, 5)).toBe(1); // crowd-mate 0 against outsider 5
-    like(w, 2, 5, 8);
-    expect(side(w, c, 2, 0, 5)).toBe(-1); // but 5 is 2's friend
+    const mate = [2, 3, 4].find((p) => honesty(w, p) !== 'two-faced')!; // someone who's loyal to their group
+    expect(side(w, c, mate, 0, 5)).toBe(1); // crowd-mate 0 against outsider 5
+    like(w, mate, 5, 8);
+    expect(side(w, c, mate, 0, 5)).toBe(-1); // but 5 is their friend
   });
 
   it('rubs a crowd’s reputation off on its members, one step a week', () => {
@@ -220,10 +222,11 @@ describe('crowds', () => {
 
   it('has a team back its own against outsiders, like a crowd', () => {
     const w = school();
-    for (const p of [5, 9]) w.people[p].activity = 'band';
+    const watcher = [9, 10, 11, 12].find((p) => honesty(w, p) !== 'two-faced')!;
+    for (const p of [5, watcher]) w.people[p].activity = 'band';
     w.people[0].activity = null;
     const c = crowds(w);
-    expect(side(w, c, 9, 5, 0)).toBe(1); // 9 and 5 are in band together; 0 isn't
+    expect(side(w, c, watcher, 5, 0)).toBe(1); // they and 5 are in band together; 0 isn't
   });
 
   it('lets you start a crowd with friends from other crowds who aren’t close to their own leader', () => {
@@ -282,15 +285,57 @@ describe('chemistry', () => {
     const found = newDiscovery();
     const rng = new Rng(1);
     expect(chemistrySign(w, found, 0, 5)).toBe('?');
-    expect(spendDay(w, found, 0, 5, rng)).toBeNull();
-    expect(chemistrySign(w, found, 0, 5).endsWith('?')).toBe(true);
-    expect(Math.abs(found.guess.get(5)! - chemistry(w, 0, 5))).toBeLessThanOrEqual(1);
-    expect(spendDay(w, found, 0, 5, rng)).toBeNull(); // the same day counts once
-    w.day = 1;
     spendDay(w, found, 0, 5, rng);
-    w.day = 2;
-    expect(spendDay(w, found, 0, 5, rng)).toBe('known');
+    expect(chemistrySign(w, found, 0, 5).endsWith('?')).toBe(true);
+    expect(Math.abs(found.chemGuess.get(5)! - chemistry(w, 0, 5))).toBeLessThanOrEqual(1);
+    spendDay(w, found, 0, 5, rng); // the same day counts once
+    expect(found.days.get(5)).toBe(1);
+    for (const day of [1, 2]) {
+      w.day = day;
+      spendDay(w, found, 0, 5, rng);
+    }
     expect(chemistrySign(w, found, 0, 5).endsWith('?')).toBe(false);
+  });
+});
+
+describe('getting to know people', () => {
+  it('makes some students two-faced and some loyal, the edgy and status-hungry likelier to be two-faced', () => {
+    const w = createWorld({ students: 400, seed: 3 });
+    const all = w.people.map((p) => honesty(w, p.id));
+    const share = (h: string, ids = w.people.map((p) => p.id)) => ids.filter((id) => all[id] === h).length / ids.length;
+    expect(share('two-faced')).toBeGreaterThan(0.05);
+    expect(share('two-faced')).toBeLessThan(0.3);
+    expect(share('loyal')).toBeGreaterThan(0.15);
+    const tempted = w.people.filter((p) => p.personality.statusDrive === 2 && p.personality.A === -1).map((p) => p.id);
+    expect(share('two-faced', tempted)).toBeGreaterThan(share('two-faced'));
+  });
+
+  it('has a two-faced friend side with power instead of with you', () => {
+    const w = createWorld({ students: 400, seed: 3 });
+    const sneak = w.people.find((p) => honesty(w, p.id) === 'two-faced')!.id;
+    const [a, b] = w.people.filter((p) => p.id !== sneak).map((p) => p.id);
+    w.bond[sneak * w.n + a] = w.bond[a * w.n + sneak] = 9; // a's friend
+    w.deference[sneak * w.n + b] = 4; // but gives way to b
+    expect(side(w, crowds(w), sneak, a, b)).toBe(-1);
+  });
+
+  it('spreads what you told someone two-faced, and then you know', () => {
+    const w = createWorld({ students: 400, seed: 3 });
+    const sneak = w.people.find((p) => honesty(w, p.id) === 'two-faced' && p.id !== 0)!.id;
+    const found = newDiscovery();
+    const rng = new Rng(2);
+    for (let i = 0; i < 20; i++) openedUpTo(w, [sneak], rng); // a third of the time, each
+    expect(spills(w, found, 0)).toEqual([]); // not yet
+    w.day += 2;
+    const lines = spills(w, found, 0);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(found.trustKnown.get(sneak)).toBe('two-faced');
+    expect(trustNote(found, sneak)).toBe('two-faced');
+  });
+
+  it('shows ? for someone you have never spent time with', () => {
+    const w = createWorld({ students: 20, seed: 2 });
+    expect(profile(w, newDiscovery(), 0, 7)).toBe('?');
   });
 });
 

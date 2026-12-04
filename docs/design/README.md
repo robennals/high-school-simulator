@@ -87,6 +87,8 @@ Read in this order:
     reasons. How to write them: [scene-writing.md](scene-writing.md).
 14. [Crowds](crowds.md) — lunch crowds as real units: leaders, gatekeeping,
     loyalty, reputation, takeovers and splits.
+15. [Getting to know people](knowing.md) — hidden chemistry, skills and
+    honesty that come into focus as you spend time with people.
 
 Also:
 

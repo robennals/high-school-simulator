@@ -6,7 +6,7 @@
 import { LEVEL } from '../cards/rules';
 import { bond, friendsOf, outranks, respect } from '../cards/world';
 import { activityName, first, place, type Game } from './game';
-import { chemistrySign } from './chemistry';
+import { daysWith, profile } from './knowing';
 import { backers, crowds, crowdsOf, everyoneIn, letsIn, strengthIn, teams } from './crowds';
 import { MOVES } from './types';
 
@@ -21,13 +21,21 @@ function respectedBy(g: Game, id: number): number {
   return n;
 }
 
+/** One person on the map: everything you know about them, or just their name and "?" if you've never spent time with them. */
+function person(g: Game, id: number, lead: number): string {
+  const star = id === lead ? '★' : '';
+  if (id === g.you) return `${star}YOU #${place(g, id)} (${g.w.rank[id]}, ${respectedBy(g, id)})`;
+  if (!daysWith(g.found, id)) return `${star}${first(g, id)} ?`;
+  const known = profile(g.w, g.found, g.you, id);
+  return `${star}${first(g, id)} #${place(g, id)} (${g.w.rank[id]}, ${respectedBy(g, id)})${toYou(g, id) ? ` ${toYou(g, id)}` : ''} [${known}]`;
+}
+
 /** How you and someone stand: ♥ their Bond with you, and whether one of you outranks the other. */
 function toYou(g: Game, id: number): string {
   const b = bond(g.w, g.you, id);
   const heart = b >= LEVEL.friends ? '♥♥' : b >= LEVEL.friendly ? '♥' : b <= LEVEL.cool ? '✗' : '';
   const rank = outranks(g.w, id, g.you) ? '▲' : outranks(g.w, g.you, id) ? '▼' : '';
-  const chem = chemistrySign(g.w, g.found, g.you, id);
-  return heart + rank + (chem === '?' ? '' : chem);
+  return heart + rank;
 }
 
 export function schoolMap(g: Game): string {
@@ -37,17 +45,18 @@ export function schoolMap(g: Game): string {
   const lines = [
     '',
     '═══ The School Map ═══',
-    'Crowds (who usually sits together), highest first. ★ leads the crowd. Each person: name #place (outranks N, respected by N).',
-    'Toward you: ♥ likes you, ♥♥ friend, ✗ dislikes you, ▲ outranks you, ▼ you outrank them.',
-    'How well you get on (once you’ve spent time together; ? means a guess): ✦✦✦ really click, ✦✦ click, ✦ some, · nothing much, ⊘ don’t click.',
+    'Crowds (who usually sits together), highest first. ★ leads the crowd. Everyone knows who sits where and who leads;',
+    'the rest you only know about people you’ve spent time with. Anyone you haven’t: name ?.',
+    'People you know: name #place (outranks N, respected by N), then toward you: ♥ likes you, ♥♥ friend, ✗ dislikes you, ▲ outranks you, ▼ you outrank them;',
+    'then what you’ve found out (? means a guess): how well you get on (✦✦✦ really click, ✦✦ click, ✦ some, · nothing much, ⊘ don’t click), what they’re good at, and whether to trust them.',
   ];
   for (const [t, ids] of list) {
     const lead = c.leader.get(t)!;
-    const members = [...ids].sort((a, b) => place(g, a) - place(g, b)).map((id) => `${id === lead ? '★' : ''}${id === g.you ? 'YOU' : first(g, id)} #${place(g, id)} (${w.rank[id]}, ${respectedBy(g, id)})${id !== g.you && toYou(g, id) ? ` ${toYou(g, id)}` : ''}`);
+    const members = [...ids].sort((a, b) => place(g, a) - place(g, b)).map((id) => person(g, id, lead));
     const yours = crowdsOf(c, g.you).includes(t);
     const name = t === c.of[g.you] ? `Your main crowd (you: ${strengthIn(w, g.you, everyoneIn(c, t))})` : yours ? `${first(g, lead)}’s crowd (you sit with them some days: ${strengthIn(w, g.you, everyoneIn(c, t))})` : `${first(g, lead)}’s crowd`;
     const shut = !yours && !letsIn(w, c, t, g.you) ? ' · no room for you' : '';
-    const floaters = (c.around.get(t) ?? []).map((id) => (id === g.you ? 'YOU' : first(g, id)));
+    const floaters = (c.around.get(t) ?? []).map((id) => person(g, id, -1));
     lines.push(`• ${name}${shut}: ${members.join(', ')}${floaters.length ? ` · also sits with them some days: ${floaters.join(', ')}` : ''}`);
   }
   const loners = [...c.of.keys()].filter((id) => id !== g.you && c.of[id] < 0).map((id) => first(g, id));
@@ -55,7 +64,7 @@ export function schoolMap(g: Game): string {
   lines.push('', 'Teams and clubs (★ leads it). Your strength in each group: core = 2+ friends in it, regular = 2+ people in it like you, on the edge = neither.');
   for (const team of teams(w).values()) {
     const yours = team.members.includes(g.you) ? ` · you: ${strengthIn(w, g.you, team.members)}` : '';
-    const top = [...team.members].sort((a, b) => place(g, a) - place(g, b)).slice(0, 6).map((id) => `${id === team.leader ? '★' : ''}${id === g.you ? 'YOU' : first(g, id)} #${place(g, id)}`);
+    const top = [...team.members].sort((a, b) => place(g, a) - place(g, b)).slice(0, 6).map((id) => person(g, id, team.leader));
     lines.push(`• ${activityName(team.activity)} (${team.members.length})${yours}: ${top.join(', ')}${team.members.length > 6 ? ', …' : ''}${team.members.includes(team.leader) && !top.some((t) => t.startsWith('★')) ? ` · led by ${first(g, team.leader)}` : ''}`);
   }
   const over: string[] = [];

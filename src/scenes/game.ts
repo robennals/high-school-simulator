@@ -14,7 +14,9 @@ import { available, fill, oddsOf, startScene, step, type SceneRun } from './engi
 import { CROWD, activityName, backers, belongings, crowds, letsIn, placeInCrowd, recordLunch, splitOff, takeNews, weekWith } from './crowds';
 import { lunchTables, practice, seat, sunday, tableLife, usualTables } from './offscreen';
 import { MOVES, type Place, type SceneTemplate } from './types';
-import { chemistry, chemistrySign, inCommon, newDiscovery, spendDay, type Discovery } from './chemistry';
+import { shortName } from './names';
+import { chemistry, inCommon } from './chemistry';
+import { knowOldFriends, newDiscovery, profile, spendDay, spills, type Discovery } from './knowing';
 
 /** How the game talks to whoever is playing: a person at a terminal, or a bot. */
 export interface Player {
@@ -43,25 +45,20 @@ const SCENE_REST_DAYS = 6;
 export function newGame(seed: number): Game {
   const w = createWorld({ students: 200, seed });
   joinActivities(w);
-  return { w, you: 0, rng: new Rng(seed * 7919 + 1), seen: new Map(), found: newDiscovery() };
+  const found = newDiscovery();
+  knowOldFriends(w, found, 0);
+  return { w, you: 0, rng: new Rng(seed * 7919 + 1), seen: new Map(), found };
 }
 
-/** A name to show: the first name, plus as much of the last name as it takes to tell them apart. */
-export function first(g: Game, id: number): string {
-  const [given, family] = g.w.people[id].name.split(' ');
-  const others = g.w.people.filter((q) => q.id !== id).map((q) => q.name.split(' '));
-  if (!others.some(([f]) => f === given)) return given;
-  if (!others.some(([f, l]) => f === given && l[0] === family[0])) return `${given} ${family[0]}.`;
-  return `${given} ${family}`;
-}
+/** A name to show, told apart from anyone with the same first name. */
+export const first = (g: Game, id: number) => shortName(g.w, id);
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 /** How you feel about someone, as a tag: "Maya (friend)". */
 function tagged(g: Game, id: number): string {
   const b = bond(g.w, g.you, id);
   const how = b >= LEVEL.friends ? 'friend' : b >= LEVEL.friendly ? 'friendly' : b <= LEVEL.cool ? 'cool to you' : '';
-  const chem = chemistrySign(g.w, g.found, g.you, id);
-  return `${first(g, id)} (${how ? `${how}, ` : ''}${chem})`;
+  return `${first(g, id)} (${how ? `${how}, ` : ''}${profile(g.w, g.found, g.you, id)})`;
 }
 
 /** Names only, the people you know first: "Maya (friend), Leo and 3 more". */
@@ -180,15 +177,9 @@ function quiet(g: Game, present: number[], p: Player) {
   if (chem >= 0) applyEffects(g.w, { ...noEffects(), bond: [{ a: g.you, b: o, d: 1 }] }, g.you, [g.you, o]);
 }
 
-/** Spend the day with these people: you find out a little more about how well you get on. */
+/** Spend the day with these people: you find out a little more about each of them. */
 function getToKnow(g: Game, present: number[], p: Player) {
-  for (const o of present) {
-    if (spendDay(g.w, g.found, g.you, o, g.rng) !== 'known') continue;
-    const chem = chemistry(g.w, g.you, o);
-    const shared = inCommon(g.w, g.you, o);
-    if (chem >= 2) p.say(`  ✦ You and ${first(g, o)} really get on${shared ? `: you’re both into ${shared}` : ''}.`);
-    else if (chem <= -1) p.say(`  ⊘ You and ${first(g, o)} just don’t click.`);
-  }
+  for (const o of present) for (const line of spendDay(g.w, g.found, g.you, o, g.rng)) p.say(`  ${line}`);
 }
 
 async function slot(g: Game, place: Place, present: number[], p: Player) {
@@ -211,6 +202,7 @@ export async function playDay(g: Game, p: Player) {
   w.hangouts = [];
   if (dow < 5) {
     p.say(`\n━━ ${DAYS[dow]}, week ${Math.floor(w.day / 7) + 1} ━━  ${board(g)}${changes(g)}`);
+    for (const line of spills(w, g.found, g.you)) p.say(`  ${line}`);
     // Before school: groups by the lockers.
     const groups = seat(w, 50, 4, [g.you]).filter((t) => t.length >= 2);
     const near = g.rng.shuffle(groups).sort((a, b) => score(g, b) - score(g, a)).slice(0, 3);
