@@ -5,9 +5,10 @@ import { fill, h } from './ui';
 
 export const VERSION = 'Early prototype · v0.1';
 
-export type TitleChoice = 'new' | 'tutorial';
+export type TitleChoice = 'continue' | 'new' | 'tutorial';
 
-export function titleScreen(root: HTMLElement): Promise<TitleChoice> {
+/** The title screen. `saved` names a saved game to offer to carry on, if there is one. */
+export function titleScreen(root: HTMLElement, saved: string | null = null): Promise<TitleChoice> {
   return new Promise((resolve) => {
     const show = () =>
       fill(
@@ -24,7 +25,8 @@ export function titleScreen(root: HTMLElement): Promise<TitleChoice> {
           h(
             'div',
             { class: 'menu' },
-            h('button', { class: 'menu-btn primary', onclick: () => resolve('new') }, 'New Game'),
+            saved ? h('button', { class: 'menu-btn primary', onclick: () => resolve('continue') }, 'Continue', h('span', { class: 'menu-sub' }, saved)) : null,
+            h('button', { class: `menu-btn${saved ? '' : ' primary'}`, onclick: () => resolve('new') }, 'New Game'),
             h('button', { class: 'menu-btn', onclick: () => resolve('tutorial') }, 'Tutorial', h('span', { class: 'menu-sub' }, 'New here? Start with this.')),
             h('button', { class: 'menu-btn', onclick: () => showHowToPlay(root, show) }, 'How to Play'),
             h('button', { class: 'menu-btn', onclick: () => overlay(root, about(), show) }, 'About'),

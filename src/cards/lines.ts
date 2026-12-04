@@ -14,15 +14,14 @@
  * world's dice, so words can't change what happens.
  *
  * Placeholders: {name} the person spoken to; {topic}, {is} an opinion's topic and its verb; {hobby};
- * {mine} something the speaker loves; {theirs} something the person spoken to loves; {shirt} what their
- * shirt is about.
+ * {mine} something the speaker loves; {theirs} something the person spoken to loves.
  */
-import { OPINION_TOPICS, type Ability } from '../sim/content';
-import { CALLS_FOR_ANSWER, drawnBy, subjectOf, tempted } from './cards';
+import { OPINION_TOPICS, type Ability, type Look } from '../sim/content';
+import { CALLS_FOR_ANSWER, hasPrompt, subjectOf } from './cards';
 import { LEVEL } from './rules';
 import { threadWords } from './threads';
 import type { Convo, Play, Story, World } from './types';
-import { bond } from './world';
+import { bond, friendsOf } from './world';
 
 /** Cards said to one person, which name them when it wouldn't be clear who's meant. */
 const SAID_TO_ONE = new Set(['ask', 'compliment', 'help', 'tease', 'invite']);
@@ -42,9 +41,90 @@ export interface Spoken {
   answer?: { speaker: number; text: string };
 }
 
+// ---------------------------------------------------------------- shirts
+
+/**
+ * The conversation prompt on each style's shirt: what it is, the openers it gives anyone (with the
+ * wearer's answers), and what someone picking on it says.
+ */
+export const SHIRT_PROMPTS: Record<Look, { name: string; ask: Record<string, readonly string[]>; tease: readonly string[] }> = {
+  sporty: {
+    name: 'a State Finals shirt',
+    ask: {
+      'Wait, were you at the State Finals?': ['Yeah! We lost in overtime. Still hurts.', 'My brother played. I screamed the whole time.', 'I was. Best day of my life, honestly.'],
+      'Did your team make State Finals?': ['We did! We got destroyed, but still.', 'My old team did. I was on the bench a lot.', 'Yep. I still have the medal somewhere.'],
+    },
+    tease: ['Nice State Finals shirt. Did you even play?', 'You wear that shirt like you won something.', 'Let me guess: you were on the bench.'],
+  },
+  preppy: {
+    name: 'a sailing club shirt',
+    ask: {
+      'Wait, you sail?': ['Every summer. It’s the best.', 'Kind of. Mostly I fall in.', 'My aunt taught me. I love it.'],
+      'Is that from a sailing club? That’s so cool.': ['It is! It’s on the lake by my grandparents’.', 'Yeah. It’s less fancy than it sounds.', 'Thanks! Nobody ever asks about it.'],
+    },
+    tease: ['A sailing club shirt. Fancy.', 'Does your yacht miss you?', 'Nice shirt. Very rich-person.'],
+  },
+  alt: {
+    name: 'a skate shop shirt',
+    ask: {
+      'Do you skate?': ['Badly, but yes.', 'Every day after school.', 'I’m learning. Lots of bruises.'],
+      'Is that from the skate shop downtown?': ['Yeah! I’m there all the time.', 'It is. They have the best stickers.', 'Yep. I basically live there on weekends.'],
+    },
+    tease: ['Do you actually skate, or just wear the shirt?', 'Nice skate shirt. Where’s the board?', 'Skate shirt. So edgy.'],
+  },
+  artsy: {
+    name: 'a Paper Moths band shirt',
+    ask: {
+      'Wait, you like Paper Moths?': ['I love them! Nobody here knows them.', 'They’re my favorite band ever.', 'Yes! Finally, someone who knows them.'],
+      'Did you see Paper Moths live?': ['Last summer. I almost cried.', 'Not yet. Someday.', 'Twice! The second time was even better.'],
+    },
+    tease: ['Paper Moths? Never heard of them.', 'Let me guess: you liked them before they were cool.', 'A band shirt. How original.'],
+  },
+  techy: {
+    name: 'a shirt with a nerdy joke',
+    ask: {
+      'Okay, I get your shirt. That’s funny.': ['Finally! Nobody ever gets it.', 'Ha, thank you. My dad gave it to me.', 'You get it! We have to be friends now.'],
+      'Wait, explain your shirt to me.': ['It’s a computer joke. It’s funnier if you code.', 'Okay, so there’s this number thing… never mind.', 'It’s nerd humor. I’m proud of it.'],
+    },
+    tease: ['Your shirt is a computer joke. Wow.', 'Do you have to explain that shirt to everyone?', 'Nobody gets your shirt, you know.'],
+  },
+  plain: {
+    name: 'a cartoon cat shirt',
+    ask: {
+      'I love the cat on your shirt.': ['Thanks! He looks like my cat.', 'He’s my favorite. I wear it constantly.', 'Ha, thanks. It makes me happy.'],
+      'Where did you get the cat shirt?': ['A thrift store. Three dollars.', 'My cousin gave it to me.', 'No idea. It just showed up in my closet.'],
+    },
+    tease: ['Is that a cat on your shirt?', 'Nice cat shirt. Very grown-up.', 'Did you borrow that shirt from a little kid?'],
+  },
+};
+
+// ---------------------------------------------------------------- lines that say something about the speaker
+
+/** Someone with at most one Friend: they can say they barely know anyone. */
+const fewFriends = (w: World, me: number) => friendsOf(w, me).length <= 1;
+/** The first three weeks: people still get lost, and still talk about what they think of the place. */
+const earlyOn = (w: World) => w.day < 21;
+
+/** Lines that claim something about whoever says them, and when that's true. Other lines anyone can say. */
+const TRUE_OF: Record<string, (w: World, me: number) => boolean> = {
+  'I barely know anyone here yet. You?': fewFriends,
+  'Same. A few people, kind of.': fewFriends,
+  'Not really. It’s a lot of faces.': fewFriends,
+  'Honestly, I’ve been kind of lonely since school started.': fewFriends,
+  'I keep getting lost here. Is it just me?': earlyOn,
+  'Nope. I walked into the wrong class yesterday.': earlyOn,
+  'It’s not just you. These hallways all look the same.': earlyOn,
+  'I still use the map. Don’t tell anyone.': earlyOn,
+  'What do you think of this place so far?': earlyOn,
+  'It’s okay. I still get lost.': earlyOn,
+  'Ask me in a month.': earlyOn,
+};
+
 // ---------------------------------------------------------------- lines that need their own replies
 
 const REPLIES: Record<string, readonly string[]> = {
+  // Asking about a shirt's prompt
+  ...Object.fromEntries(Object.values(SHIRT_PROMPTS).flatMap((s) => Object.entries(s.ask))),
   // Getting to know someone
   'What are you into?': ['Mostly {mine}. Don’t judge me.', '{mine}, honestly. Way too much.', 'Kind of a lot of things. {mine}, mainly.'],
   'What classes do you have?': ['English first, then math. Pray for me.', 'Mr. Dunn for history, so… yeah.', 'Ms. Okafor for English. The rest is a blur.'],
@@ -59,10 +139,6 @@ const REPLIES: Record<string, readonly string[]> = {
   'I’m so tired today. How are you awake?': ['I’m not. This is autopilot.', 'Pure spite, honestly.', 'I’m awake in body only.'],
   'Real question: how are you doing?': ['Honestly, better now.', 'Okay, I think. Thanks for actually asking.', 'Kind of stressed, but I’m okay.'],
   'What’s new with you?': ['Not much. Mostly {mine}.', 'Nothing. My life is very boring.', 'Surviving, basically.'],
-  // Asking about a shirt
-  'You’re into {shirt}?': ['Obsessed. Completely.', 'Ha, yeah. Big fan.', 'Since forever. Don’t judge me.'],
-  'I have to ask: are you a big fan of {shirt}?': ['It was a birthday present. Best one ever.', 'I know, I know. I love it.', 'Finally, somebody noticed!'],
-  'Where did you even get that shirt?': ['My cousin gave it to me.', 'A thrift store. Three dollars.', 'No idea. It just showed up in my closet.'],
   // Remembering what they like
   'Are you still really into {theirs}?': ['Always. I can’t believe you remembered.', 'Oh yeah. It’s getting worse, if anything.', 'Kind of obsessed, honestly.'],
   'You like {theirs}, right?': ['Love it. So much.', 'Yes! I can’t believe you noticed.', 'Yeah. I guess it’s pretty obvious.'],
@@ -94,8 +170,6 @@ const REPLIES: Record<string, readonly string[]> = {
 // ---------------------------------------------------------------- pools, by card and situation
 
 const ASK = {
-  shirtFan: ['You’re into {shirt}?', 'I have to ask: are you a big fan of {shirt}?'],
-  shirtFunny: ['Where did you even get that shirt?'],
   stranger: ['What are you into?', 'What classes do you have?', 'What do you think of this place so far?', 'Where did you go before here?', 'I keep getting lost here. Is it just me?', 'I barely know anyone here yet. You?'],
   known: ['Are you still really into {theirs}?', 'You like {theirs}, right?', 'I thought of you. Anything new with {theirs}?'],
   acquainted: ['How’s your week going?', 'What did you do this weekend?', 'Are you doing anything later?', 'Did you finish the homework?', 'What’s new with you?', 'What are you into?'],
@@ -198,8 +272,6 @@ const RESPOND = {
 };
 
 const TEASE = {
-  shirtFan: ['You actually wore a {shirt} shirt. In public.', 'Bold of you to advertise {shirt}.', 'Nobody needed to know you like {shirt}.'],
-  shirtFunny: ['Nice shirt. I’m guessing you lost a bet.', 'That shirt says you got dressed in the dark.', 'That shirt is trying so hard.'],
   back: ['Says you.', 'Look who’s talking.', 'Big words from someone with ketchup on their sleeve.'],
   afterBrag: ['Wow. Humble, too.', 'Okay, we get it.', 'Somebody get this person a trophy.'],
   /** They brought up the hobby. */
@@ -207,7 +279,7 @@ const TEASE = {
   /** The hobby is the subject, and they've been going along with it. */
   aboutTalk: ['Don’t act like you know anything about {hobby}.', 'You’d last five minutes at {hobby}, tops.', 'Careful, you’re turning into a {hobby} nerd.'],
   afterOpinion: ['Of course you’d say that about {topic}.', 'Wow. {topic}. Hot take.', 'Very controversial, {name}.'],
-  aboutOpinion: ['Like you know anything about {topic}.', 'You just like having opinions about {topic}.', 'Careful, or you’ll be president of the {topic} debate club.'],
+  aboutOpinion: ['Like you know anything about {topic}.', 'You just like having opinions about {topic}.', 'Careful, or you’ll start a whole debate club about {topic}.'],
   afterJoke: ['I bet you wrote that one down first.', 'You’ve been saving that one all day.', 'Don’t quit your day job.'],
   afterOpenUp: ['Okay, don’t get all mushy on me. Kidding. I’m glad you said it.', 'You big softie.', 'Look at you, having feelings. I respect it.'],
   afterStory: ['You live for drama.', 'You should have your own news channel.', 'Nothing gets past you, detective.'],
@@ -310,14 +382,8 @@ function favorite(w: World, id: number): string | null {
   return topic >= 0 ? OPINION_TOPICS[topic] : null;
 }
 
-function shirtSubject(w: World, id: number): string | null {
-  const { style, topic } = w.people[id].shirt;
-  if (style !== 'fan' || topic === null) return null;
-  return topic === 0 ? 'the school team' : OPINION_TOPICS[topic];
-}
-
 /** What a story says, as `teller` would tell it. Full names: a school has more than one Marco. */
-function storyText(w: World, s: Story, teller: number): string {
+export function storyText(w: World, s: Story, teller: number): string {
   const who = w.people[s.actor].name;
   const whom = s.target === teller ? 'me' : s.target >= 0 ? w.people[s.target].name : '';
   const told = hash(s.id, teller) % 3;
@@ -367,6 +433,9 @@ function moveFor(w: World, before: readonly Play[], said: readonly Spoken[], p: 
   if (p.thread) return { pool: [threadWords(p.thread).line], follows: p.card === 'respond' };
   switch (p.card) {
     case 'ask': {
+      // A question about their shirt's prompt, or something you know they love, is that question.
+      if (p.about === 'shirt') return changes(Object.keys(SHIRT_PROMPTS[w.people[p.target].look].ask));
+      if (p.about === 'love' && favorite(w, p.target)) return changes(ASK.known);
       if (askedMe && prev.actor === p.target && CAN_ASK_BACK.has(said[before.length - 1]?.template ?? '')) return follows(ASK.back);
       // A follow-up, once: after that it's a new question.
       const followUp =
@@ -378,13 +447,6 @@ function moveFor(w: World, before: readonly Play[], said: readonly Spoken[], p: 
         : theirs?.card === 'story' ? ASK.afterStory
         : null;
       if (followUp?.some((t) => !said.some((s) => s.template === t))) return follows(followUp);
-      // Their shirt, or what you know they love, is an opener: the first thing you ask them, and nobody
-      // asks them about it twice in a conversation.
-      const askedBefore = before.some((b) => b.card === 'ask' && b.actor === p.actor && b.target === p.target);
-      const alreadyAsked = (pool: readonly string[]) => before.some((b, i) => b.card === 'ask' && b.target === p.target && pool.includes(said[i].template));
-      const shirt = shirtSubject(w, p.target) ? ASK.shirtFan : ASK.shirtFunny;
-      if (!askedBefore && drawnBy(w, p.actor, p.target) && !alreadyAsked(shirt)) return changes(shirt);
-      if (!askedBefore && w.knows[p.actor * w.n + p.target] && favorite(w, p.target) && !alreadyAsked(ASK.known)) return changes(ASK.known);
       const b = bond(w, p.actor, p.target);
       const questions = b >= LEVEL.friends ? ASK.friend : b >= LEVEL.friendly ? ASK.acquainted : ASK.stranger;
       // Don't ask what someone's into when they've just been telling you.
@@ -430,7 +492,7 @@ function moveFor(w: World, before: readonly Play[], said: readonly Spoken[], p: 
       if (theirs?.card === 'openup' && p.success) return follows(TEASE.afterOpenUp);
       if (subject?.card === 'talk') return follows(theirs ? TEASE.afterTalk : TEASE.aboutTalk);
       if (subject?.card === 'opinion') return follows(theirs ? TEASE.afterOpinion : TEASE.aboutOpinion);
-      if (!p.success && tempted(w, p.actor, p.target)) return changes(shirtSubject(w, p.target) ? TEASE.shirtFan : TEASE.shirtFunny);
+      if (!p.success && hasPrompt(w, p.target)) return changes(SHIRT_PROMPTS[w.people[p.target].look].tease);
       return follows(p.success ? TEASE.friendly : TEASE.unfriendly);
     case 'putdown':
       if (theirs?.card === 'openup') return follows(PUTDOWN.afterOpenUp);
@@ -565,9 +627,15 @@ export function phrase(w: World, c: Convo, before: readonly Play[], said: readon
   const seed = hash(w.day, p.actor, p.target, before.length);
   const move = moveFor(w, before, said, p);
   const used = new Set(said.flatMap((s) => [s.template, ...(s.leadTemplates ?? [])]));
-  const template = pick(move.pool, used, seed);
+  // Only lines that are true of whoever says them: the most popular kid in school doesn't say they
+  // barely know anyone.
+  const trueOf = (pool: readonly string[]) => {
+    const fits = pool.filter((t) => TRUE_OF[t]?.(w, p.actor) ?? true);
+    return fits.length ? fits : pool;
+  };
+  const template = pick(trueOf(move.pool), used, seed);
   used.add(template);
-  const leadTemplates = leadsFor(w, before, said, p, move).map((pool) => pick(pool, used, seed));
+  const leadTemplates = leadsFor(w, before, said, p, move).map((pool) => pick(trueOf(pool), used, seed));
 
   const name = p.target >= 0 ? firstName(w, p.target) : null;
   const values = (about: Play | undefined): Record<string, string | null | undefined> => {
@@ -579,7 +647,6 @@ export function phrase(w: World, c: Convo, before: readonly Play[], said: readon
       hobby: about?.interest,
       mine: favorite(w, p.actor),
       theirs: p.target >= 0 ? favorite(w, p.target) : null,
-      shirt: p.target >= 0 ? shirtSubject(w, p.target) : null,
     };
   };
   const fill = (line: string, about: Play | undefined) => {
@@ -620,8 +687,6 @@ export function phrase(w: World, c: Convo, before: readonly Play[], said: readon
 }
 
 /** A whole conversation, in words. */
-export function transcript(w: World, c: Convo): Spoken[] {
-  const said: Spoken[] = [];
-  c.plays.forEach((p, i) => said.push(phrase(w, c, c.plays.slice(0, i), said, p)));
-  return said;
+export function transcript(c: Convo): Spoken[] {
+  return c.said;
 }

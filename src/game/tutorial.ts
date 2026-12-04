@@ -23,8 +23,8 @@ export interface CoachTip {
   think: string[];
   /** Something on screen to point at while the tip is up. */
   glow?: string;
-  /** The chapter of the rules (How to Play) this tip teaches. */
-  rules: ChapterId;
+  /** The chapter of the rules (How to Play) this tip teaches, if How to Play covers it. */
+  rules?: ChapterId;
 }
 
 /** Tips in the order you meet them on your first day, then the ones for things that come later. */
@@ -269,7 +269,12 @@ export const TIPS: Record<string, CoachTip> = {
 };
 
 /** The welcome pages shown before you make your profile. */
-const WELCOME: { title: string; text: string[] }[] = [
+export interface WelcomePage {
+  title: string;
+  text: string[];
+}
+
+const WELCOME: WelcomePage[] = [
   {
     title: 'Welcome to High School Simulator',
     text: [
@@ -301,19 +306,19 @@ const WELCOME: { title: string; text: string[] }[] = [
 ];
 
 /** Show the welcome pages; resolves when the player is done. */
-export function showWelcome(): Promise<void> {
+export function showWelcome(pages: readonly WelcomePage[] = WELCOME): Promise<void> {
   return new Promise((resolve) => {
     const layer = h('div', { class: 'modal guide-layer fade-in coach-welcome' });
     document.body.append(layer);
     const go = (page: number) => {
-      const p = WELCOME[page];
-      const last = page === WELCOME.length - 1;
+      const p = pages[page];
+      const last = page === pages.length - 1;
       fill(
         layer,
         h(
           'div',
           { class: 'guide' },
-          h('div', { class: 'guide-head' }, h('div', { class: 'guide-kicker' }, `Tutorial · ${page + 1} of ${WELCOME.length}`)),
+          h('div', { class: 'guide-head' }, h('div', { class: 'guide-kicker' }, `Tutorial · ${page + 1} of ${pages.length}`)),
           h('div', { class: 'guide-body' }, h('h2', null, p.title), ...p.text.map((t) => h('p', null, t))),
           h(
             'div',
@@ -336,13 +341,16 @@ export class Coach {
   private card = h('div', { class: 'coach hidden' });
   private reopen = h('button', { class: 'coach-reopen hidden', title: 'Show the last tip again' }, '💡 Tip');
 
-  constructor(public on: boolean) {
+  constructor(
+    public on: boolean,
+    private tips: Readonly<Record<string, CoachTip>> = TIPS,
+  ) {
     this.reopen.onclick = () => this.current && this.render(this.current);
     document.body.append(this.card, this.reopen);
   }
 
   /** Show a tip the first time its moment comes (if the coach is on). */
-  tip(key: keyof typeof TIPS) {
+  tip(key: string) {
     if (!this.on || this.shown.has(key)) return;
     this.shown.add(key);
     if (this.current && !this.card.classList.contains('hidden')) this.queue.push(key);
@@ -350,7 +358,8 @@ export class Coach {
   }
 
   private render(key: string) {
-    const t = TIPS[key];
+    const t = this.tips[key];
+    const rules = t.rules;
     this.current = key;
     this.clearGlow();
     const more = this.queue.length;
@@ -362,7 +371,7 @@ export class Coach {
       h('p', { class: 'coach-why' }, h('b', null, 'Why it matters: '), t.why),
       h('div', { class: 'coach-think-head' }, 'How to think about it'),
       h('ul', { class: 'coach-think' }, ...t.think.map((x) => h('li', null, x))),
-      h('button', { class: 'coach-rules', onclick: () => showHowToPlay(document.body, () => {}, t.rules) }, `Read the rules: ${chapter(t.rules).title} →`),
+      rules ? h('button', { class: 'coach-rules', onclick: () => showHowToPlay(document.body, () => {}, rules) }, `Read the rules: ${chapter(rules).title} →`) : null,
       h(
         'div',
         { class: 'coach-actions' },
@@ -372,6 +381,7 @@ export class Coach {
     );
     this.card.classList.remove('hidden');
     this.reopen.classList.add('hidden');
+    document.body.classList.add('coaching');
     // Point at the thing the tip is about, once it's on screen.
     if (t.glow) setTimeout(() => this.current === key && document.querySelector(t.glow!)?.classList.add('coach-glow'), 50);
   }
@@ -381,6 +391,7 @@ export class Coach {
     if (key) this.render(key);
     else {
       this.card.classList.add('hidden');
+      document.body.classList.remove('coaching');
       this.clearGlow();
       if (this.current) this.reopen.classList.remove('hidden');
     }
@@ -388,6 +399,7 @@ export class Coach {
 
   /** Remove the coach from the page (when backing out to the title screen). */
   dispose() {
+    document.body.classList.remove('coaching');
     this.card.remove();
     this.reopen.remove();
     this.clearGlow();
@@ -399,6 +411,7 @@ export class Coach {
     this.current = null;
     this.card.classList.add('hidden');
     this.reopen.classList.add('hidden');
+    document.body.classList.remove('coaching');
     this.clearGlow();
   }
 

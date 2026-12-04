@@ -10,7 +10,7 @@
  * - energy (more when they're running low);
  * - avoiding risk (more if Sensitive).
  */
-import { CALLS_FOR_ANSWER, CARDS, costOf, subjectOf, usesLeft, type Ctx, type Outcome } from './cards';
+import { CALLS_FOR_ANSWER, CARDS, canPlay, chance, costOf, outcomesFor, subjectOf, type Ctx, type Outcome } from './cards';
 import { ASK_OUT_BOND, BOND_MAX, CASUAL_CAP, CLOSE_FADE_AFTER_DAYS, FRIEND_FADE_AFTER_DAYS, LEVEL } from './rules';
 import { threadMove, threadWaitsFor, type MissKind } from './threads';
 import type { Person } from './types';
@@ -133,7 +133,11 @@ function listening(ctx: Ctx, me: Person, key: string): number {
   const m = threadMove(ctx.w, ctx.c, me.id, key.split(':').slice(1).join(':'));
   if (!m || m.owner === me.id) return 0;
   const T = me.personality;
-  if (m.move === 'on') return 1 + (T.A === 1 ? 0.4 : 0) + (T.O === 1 ? 0.3 : 0);
+  // Going on, as far as they think it'll land: people sense when it's too soon to ask.
+  if (m.move === 'on') {
+    const check = CARDS.respond.check?.(ctx, m.owner, '');
+    return (1 + (T.A === 1 ? 0.4 : 0) + (T.O === 1 ? 0.3 : 0)) * (check ? chance(check) : 1);
+  }
   if (m.move === 'wrap') return 0.3 + (T.E === -1 ? 0.5 : 0);
   if (m.move === 'tooSoon' || (m.turn !== 1 && m.turn !== 3 && m.turn !== 5)) return 0;
   return MISSES[m.thread.choices[m.turn].misses[m.move].kind](T) ? 1.8 : 0;
@@ -193,25 +197,24 @@ function weigh(ctx: Ctx, me: Person, outcomes: Outcome[]): number {
 }
 
 /** What `me` wants to do this moment. */
-export function choose(ctx: Ctx, owned: Map<string, number>): Intent {
+export function choose(ctx: Ctx, owned: ReadonlySet<string>): Intent {
   const me = ctx.w.people[ctx.me];
   const next = () => ctx.w.rng.next();
   let best: Intent = { urgency: 0, key: '', target: -1, cost: 0, score: -Infinity };
   const waitedOn = !!ctx.c.thread && threadWaitsFor(ctx.w, ctx.c, ctx.me);
   // The owner answers what they were asked.
   const mustAnswer = waitedOn && ctx.c.thread?.owner === ctx.me;
-  for (const key of owned.keys()) {
+  for (const key of owned) {
     const [base, ...rest] = key.split(':');
     if (mustAnswer && key !== 'respond') continue;
-    // Responding in a thread doesn't use up copies.
-    if (!(waitedOn && base === 'respond') && usesLeft(ctx.w, ctx.me, owned, key) <= 0) continue;
+    if (!canPlay(ctx.w, ctx.me, key)) continue;
     const def = CARDS[base];
     if (!def) continue;
     const arg = rest.join(':');
     for (const t of def.targets(ctx, arg)) {
       const cost = costOf(ctx, key, t);
       if (cost > me.energy) continue;
-      const outcomes = def.outcomes(ctx, t, arg);
+      const outcomes = outcomesFor(ctx, key, t);
       const score = weigh(ctx, me, outcomes) - cost * energyValue(me) + bias(me, key, ctx, t, outcomes) + NOISE * gumbel(next);
       if (score > best.score) best = { urgency: 1, key, target: t, cost, score };
     }

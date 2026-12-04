@@ -7,9 +7,9 @@
  * `talk:anime`, `brag:humor`, `help:academics`, `story:12`.
  */
 import { ABILITIES, type Ability, type Interest } from '../sim/content';
-import { ASK_OUT_BOND, BULLYING, LEVEL, OPEN_UPS_PER_WEEK, STORY_DAYS, THREAD } from './rules';
+import { ASK_OUT_BOND, BULLYING, DICE, LEVEL, MISS_UPSIDE, OPEN_UPS_PER_WEEK, STORY_DAYS, STORIES_KEPT, STRANGER_OTHER_GENDER_COST, TELLS_PER_DAY, THREAD } from './rules';
 import { opensUp, threadMove, type ThreadMove } from './threads';
-import type { Convo, Person, Play, Story, World } from './types';
+import type { Check, Convo, Person, Play, Story, World } from './types';
 import { SHOWS, bond, closeFriendsOf, drawnTo, isFriend, noEffects, type Effects } from './world';
 
 export type CardKind = 'starter' | 'response' | 'deep' | 'move' | 'attack' | 'pushback';
@@ -31,6 +31,11 @@ export interface Outcome {
 
 export interface CardDef {
   name: string;
+  /**
+   * For a card settled by dice: what it needs on two dice, here, now (null when it doesn't roll). Its
+   * outcomes are then [landed, fell flat], with the chances the dice give.
+   */
+  check?(ctx: Ctx, target: number, arg: string): Check | null;
   kind: CardKind;
   /** The printed cost in ⚡, before trait and situation changes (see costOf). */
   cost: number;
@@ -56,6 +61,37 @@ export function subjectOf(plays: readonly Play[]): Play | undefined {
 }
 
 // ---------------------------------------------------------------- helpers
+
+/** A check: the need, and each modifier that applies here ([applies, why, how much]). */
+function checkOf(need: number, mods: [boolean, string, number][]): Check {
+  return { need, mods: mods.filter(([on]) => on).map(([, why, d]) => ({ why, d })) };
+}
+
+/** The total of a check's modifiers. */
+export function modTotal(check: Check): number {
+  return check.mods.reduce((t, m) => t + m.d, 0);
+}
+
+/** The chance two dice plus the modifiers reach the need. */
+export function chance(check: Check): number {
+  let hits = 0;
+  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b + modTotal(check) >= check.need) hits++;
+  return hits / 36;
+}
+
+/** A card settled by dice: it lands, or falls flat, with the chances the check gives. */
+function rolled(check: Check, landed: Effects, flat: Effects): Outcome[] {
+  const p = chance(check);
+  return [
+    { p, fx: landed, success: true },
+    { p: 1 - p, fx: flat, success: false },
+  ];
+}
+
+/** Complimenting someone far above you, when you're not warm enough for it to read as genuine. */
+function suckingUp(ctx: Ctx, t: number): boolean {
+  return ctx.w.standing[t] >= ctx.w.standing[ctx.me] + 2 && P(ctx).personality.A !== 1;
+}
 
 const others = (ctx: Ctx) => ctx.c.members.filter((m) => m !== ctx.me);
 const audience = (ctx: Ctx, pub = false) => (pub ? others(ctx).concat(ctx.c.onlookers) : others(ctx));
@@ -160,12 +196,20 @@ export const CARDS: Record<string, CardDef> = {
     aim: 'one',
     warm: true,
     targets: (ctx) => others(ctx),
+    // Lands better asked about their shirt's prompt or something they love, on someone like you, and
+    // for curious people.
+    check: (ctx, t) =>
+      checkOf(DICE.need, [
+        [questionAbout(ctx, t) === 'shirt', 'you’re asking about their shirt', 1],
+        [questionAbout(ctx, t) === 'love', 'you’re asking about something they love', 1],
+        [P(ctx).personality.O === 1, 'you’re curious', 1],
+        [P(ctx, t).look === P(ctx).look, 'you dress alike', 1],
+        [bond(ctx.w, ctx.me, t) <= LEVEL.cool, 'they don’t like you', -2],
+      ]),
     outcomes: (ctx, t) => {
-      const fx = noEffects();
-      // About something they love (you know it, or their shirt says it): +2. Curious people's questions land better.
-      const knows = ctx.w.knows[ctx.me * ctx.w.n + t] === 1 || drawnBy(ctx.w, ctx.me, t);
-      fx.bond.push({ a: ctx.me, b: t, d: 1 + (knows ? 1 : 0) + (knows && P(ctx).personality.O === 1 ? 1 : 0) });
-      return sure(fx);
+      const landed = noEffects();
+      landed.bond.push({ a: ctx.me, b: t, d: 2 });
+      return rolled(CARDS.ask.check!(ctx, t, '')!, landed, noEffects());
     },
   },
   opinion: {
@@ -187,9 +231,11 @@ export const CARDS: Record<string, CardDef> = {
     targets: () => [-1],
     outcomes: (ctx, _t, arg) => {
       const fx = noEffects();
+      // Fellow fans warm to you, and more if you're really into it.
+      const level = P(ctx).interests.get(arg as Interest) ?? 1;
       for (const l of others(ctx))
         if (ctx.w.people[l].interests.has(arg as Interest)) {
-          fx.bond.push({ a: ctx.me, b: l, d: 1 });
+          fx.bond.push({ a: ctx.me, b: l, d: level });
           fx.respect.push({ from: l, to: ctx.me, d: 1 });
         }
       return sure(fx);
@@ -202,13 +248,21 @@ export const CARDS: Record<string, CardDef> = {
     aim: 'one',
     warm: true,
     targets: (ctx) => others(ctx),
+    // Warm people mean it, and it's easier from someone they like. Complimenting someone far above you
+    // looks like sucking up, unless you're warm.
+    check: (ctx, t) =>
+      checkOf(DICE.need, [
+        [P(ctx).personality.A === 1, 'you’re warm', 1],
+        [bond(ctx.w, ctx.me, t) >= LEVEL.friendly, 'they like you', 1],
+        [suckingUp(ctx, t), `they’re far more popular (⭐${ctx.w.standing[t]} vs your ⭐${ctx.w.standing[ctx.me]}): it looks like sucking up`, -2],
+      ]),
     outcomes: (ctx, t) => {
-      const fx = noEffects();
-      fx.bond.push({ a: ctx.me, b: t, d: 1 });
-      // Sucking up: complimenting someone far above you (unless you're warm, so it reads as genuine).
-      if (ctx.w.standing[t] >= ctx.w.standing[ctx.me] + 2 && P(ctx).personality.A !== 1)
-        for (const l of others(ctx)) fx.respect.push({ from: l, to: ctx.me, d: -1 });
-      return sure(fx);
+      const landed = noEffects();
+      landed.bond.push({ a: ctx.me, b: t, d: 2 });
+      // When sucking up falls flat, everyone sees it.
+      const flat = noEffects();
+      if (suckingUp(ctx, t)) for (const l of others(ctx)) flat.respect.push({ from: l, to: ctx.me, d: -1 });
+      return rolled(CARDS.compliment.check!(ctx, t, '')!, landed, flat);
     },
   },
   help: {
@@ -332,9 +386,20 @@ export const CARDS: Record<string, CardDef> = {
       if (base === 'respond') return l.personal ? answering(ctx, [base], true) : [];
       return answering(ctx, ['talk', 'opinion', 'brag', 'help', 'openup', 'story']);
     },
+    // Asking more about what someone just told you rolls at the deeper steps (the first follow-up always
+    // lands): it usually does, unless you're not close enough yet for that step.
+    check: (ctx, _t, arg) => {
+      const m = threadMove(ctx.w, ctx.c, ctx.me, arg);
+      if (!m || m.move !== 'on' || m.friend !== ctx.me || (m.turn !== 3 && m.turn !== 5)) return null;
+      const needs = THREAD.needsBond[m.turn];
+      return checkOf(DICE.askMoreNeed, [
+        [bond(ctx.w, m.owner, ctx.me) < needs, `you’re not close enough yet (♥${needs})`, DICE.tooSoon],
+        [ctx.c.private || ctx.c.members.length === 2, 'it’s just the two of you', 1],
+      ]);
+    },
     outcomes: (ctx, t, arg) => {
       const m = threadMove(ctx.w, ctx.c, ctx.me, arg);
-      if (m) return threadOutcomes(ctx.w, m);
+      if (m) return threadOutcomes(ctx, m, CARDS.respond.check!(ctx, t, arg));
       const fx = noEffects();
       // Deep if it answers someone opening up, or carries that on.
       const deep = (ctx.last!.card === 'openup' || !!ctx.last!.personal) && bond(ctx.w, ctx.me, t) >= LEVEL.friendly;
@@ -443,21 +508,32 @@ export const CARDS: Record<string, CardDef> = {
     aim: 'one',
     mean: true,
     targets: (ctx) => others(ctx),
-    // It always lands, and works at once. What it costs you comes later: standing up to you, and gossip.
+    // It lands more easily on someone lower down, and less with their friends watching.
+    check: (ctx, t) =>
+      checkOf(DICE.need, [
+        [ctx.w.standing[ctx.me] > ctx.w.standing[t], `you’re more popular than them (⭐${ctx.w.standing[ctx.me]} vs their ⭐${ctx.w.standing[t]})`, 1],
+        [audience(ctx, true).some((l) => l !== t && isFriend(ctx.w, l, t)), 'their friends are here', -2],
+      ]),
+    // When it lands, it works at once: what it costs you comes later (standing up to you, and gossip).
+    // When it falls flat, it still hurts them, and you just look mean.
     outcomes: (ctx, t) => {
-      const fx = noEffects();
-      fx.bond.push({ a: ctx.me, b: t, d: BULLYING.victimBond });
       const N = P(ctx, t).personality.N;
-      fx.energy.push({ id: t, d: N === 1 ? -3 : N === -1 ? 0 : -2 });
+      const landed = noEffects();
+      landed.bond.push({ a: ctx.me, b: t, d: BULLYING.victimBond });
+      landed.energy.push({ id: t, d: N === 1 ? -3 : N === -1 ? 0 : -2 });
+      const flat = noEffects();
+      flat.bond.push({ a: ctx.me, b: t, d: BULLYING.flatVictimBond });
       for (const l of audience(ctx, true)) {
         if (l === t) continue;
         // The victim's Friends may or may not stand up for them, but they give the bully no boost.
         if (isFriend(ctx.w, l, t)) continue;
-        // Everyone else is impressed, for now.
-        fx.respect.push({ from: l, to: ctx.me, d: BULLYING.watchersRespect });
-        if (backsBully(ctx.w, l, ctx.me, t)) fx.bond.push({ a: ctx.me, b: l, d: BULLYING.friendsBond, amongFriends: true });
+        // Everyone else is impressed, for now...
+        landed.respect.push({ from: l, to: ctx.me, d: BULLYING.watchersRespect });
+        if (backsBully(ctx.w, l, ctx.me, t)) landed.bond.push({ a: ctx.me, b: l, d: BULLYING.friendsBond, amongFriends: true });
+        // ...unless it fell flat.
+        flat.respect.push({ from: l, to: ctx.me, d: BULLYING.flatRespect });
       }
-      return sure(fx);
+      return rolled(CARDS.putdown.check!(ctx, t, '')!, landed, flat);
     },
   },
 
@@ -501,35 +577,58 @@ export const CARDS: Record<string, CardDef> = {
 
 };
 
-/** What a turn of a thread does. */
-function threadOutcomes(w: World, m: ThreadMove): Outcome[] {
+/**
+ * What a turn of a thread does. Going on and wrapping up add Bond; each way of breaking the flow costs
+ * Bond but gets you something (MISS_UPSIDE), the way it does in real life.
+ */
+function threadOutcomes(ctx: Ctx, m: ThreadMove, check: Check | null): Outcome[] {
   const fx = noEffects();
   const pair = { a: m.owner, b: m.friend };
   if (m.move === 'on') {
     const d = THREAD.turnBond[m.turn];
-    if (d) fx.bond.push({ ...pair, d, deep: opensUp(w, m) });
+    if (d) fx.bond.push({ ...pair, d, deep: opensUp(ctx.w, m) });
+    // Being asked more about what you're telling them is energizing.
+    if (m.friend === ctx.me && m.turn % 2 === 1) fx.energy.push({ id: m.owner, d: THREAD.listenedEnergy });
+    // Asking more falls flat as "too soon": they back off.
+    if (check) {
+      const flat = noEffects();
+      flat.bond.push({ ...pair, d: THREAD.tooSoonBond });
+      return rolled(check, fx, flat);
+    }
   } else if (m.move === 'wrap') fx.bond.push({ ...pair, d: THREAD.wrapBond });
   else if (m.move === 'tooSoon') fx.bond.push({ ...pair, d: THREAD.tooSoonBond });
-  else if (m.turn === 1 || m.turn === 3 || m.turn === 5) fx.bond.push({ ...pair, d: THREAD.missBond[m.turn] });
+  else if (m.turn === 1 || m.turn === 3 || m.turn === 5) {
+    const kind = m.thread.choices[m.turn].misses[m.move].kind;
+    const rest = audience(ctx).filter((l) => l !== m.owner);
+    fx.bond.push({ ...pair, d: THREAD.missBond[m.turn] + (kind === 'tease' ? MISS_UPSIDE.jokeExtraBond : 0) });
+    if (kind === 'fix') fx.respect.push({ from: m.owner, to: ctx.me, d: MISS_UPSIDE.adviceRespect });
+    if (kind === 'tease') for (const l of rest) fx.respect.push({ from: l, to: ctx.me, d: MISS_UPSIDE.jokeRespect });
+    if (kind === 'aboutMe') for (const l of rest) fx.bond.push({ a: ctx.me, b: l, d: MISS_UPSIDE.relateBond });
+    if (kind === 'brushOff' || kind === 'changeSubject') fx.energy.push({ id: ctx.me, d: MISS_UPSIDE.easyEnergy });
+  }
   return [{ p: 1, fx, success: m.move === 'on' || m.move === 'wrap' }];
 }
 
-/** Whether `viewer` is drawn by `wearer`'s shirt: a funny tee if they value funny people, a fan tee if they love the thing. */
-export function drawnBy(w: World, viewer: number, wearer: number): boolean {
-  const v = w.people[viewer];
-  const s = w.people[wearer].shirt;
-  if (s.style === 'graphic') return v.personality.admires.includes('funny');
-  if (s.style === 'fan' && s.topic !== null) return v.opinions[s.topic] >= 1;
-  return false;
+/** Whether someone's shirt has a conversation prompt: anyone can ask them about it, or pick on it. */
+export function hasPrompt(w: World, id: number): boolean {
+  return w.people[id].shirt.prompt;
 }
 
-/** Whether `viewer` is tempted to tease `wearer`'s shirt: a funny tee if they're edgy, a fan tee if they hate the thing. */
-export function tempted(w: World, viewer: number, wearer: number): boolean {
-  const v = w.people[viewer];
-  const s = w.people[wearer].shirt;
-  if (s.style === 'graphic') return v.personality.A === -1;
-  if (s.style === 'fan' && s.topic !== null) return v.opinions[s.topic] <= -1;
-  return false;
+/**
+ * What a question from `ctx.me` to `target` is about: the prompt on their shirt, if nobody here has
+ * asked them about it yet; else something you know they love, if you haven't asked them about it yet;
+ * else nothing in particular. Only then does the shirt or what they love help.
+ */
+export function questionAbout(ctx: Ctx, target: number): 'shirt' | 'love' | null {
+  const asked = (about: 'shirt' | 'love', byMe: boolean) => ctx.c.plays.some((b) => b.card === 'ask' && b.target === target && b.about === about && (!byMe || b.actor === ctx.me));
+  if (hasPrompt(ctx.w, target) && !asked('shirt', false)) return 'shirt';
+  if (ctx.w.knows[ctx.me * ctx.w.n + target] === 1 && !asked('love', true)) return 'love';
+  return null;
+}
+
+/** Whether `wearer`'s shirt draws `viewer` over: a prompt, on a shirt in the viewer's own style. */
+export function drawnBy(w: World, viewer: number, wearer: number): boolean {
+  return hasPrompt(w, wearer) && w.people[viewer].look === w.people[wearer].look;
 }
 
 /** Who a stand-up is for: whoever they just put down, or the victim in the latest mean story you know about them. */
@@ -565,10 +664,11 @@ export function standUpOdds(ctx: Ctx, t: number): number {
 
 /**
  * A card's cost for this person, here, now (§7.2 trait cards; §8 rule 14). Outgoing: cards to the
- * table −1. Reserved: cards to a table of 4+ +1. Edgy: Tease and Brag −1. Asking about a shirt that
- * draws you: free. A teacher in the
- * room: attacks +2. A hoodie: teasing or putting down its wearer +1. Reported by a teacher: mean cards
- * +1 for a week.
+ * table −1. Reserved: cards to a table of 4+ +1. Edgy: Tease and Brag −1. To someone of the other gender
+ * you haven't met: +1. A shirt with a prompt:
+ * asking its wearer something is free, and teasing or putting them down costs 1 less. A teacher in the
+ * room: attacks +2. Reported by a teacher: mean cards +1 for a week. Asking more in a thread: 1, unless
+ * you're sensitive.
  */
 export function costOf(ctx: Ctx, key: string, target: number): number {
   const base = key.split(':')[0];
@@ -579,76 +679,97 @@ export function costOf(ctx: Ctx, key: string, target: number): number {
     if (me.personality.E === 1) cost -= 1;
     if (me.personality.E === -1 && ctx.c.members.length >= 4) cost += 1;
   }
-  if (base === 'ask' && target >= 0 && drawnBy(ctx.w, ctx.me, target)) cost = 0;
+  // Asking about the prompt on someone's shirt is an easy opener.
+  if (base === 'ask' && target >= 0 && questionAbout(ctx, target) === 'shirt') cost = 0;
+  // Talking to someone of the other gender you haven't met takes more nerve at this age.
+  if (def.aim === 'one' && target >= 0 && !ctx.w.met[ctx.me * ctx.w.n + target] && ctx.w.people[target].gender !== me.gender) cost += STRANGER_OTHER_GENDER_COST;
+  // Asking more when someone tells you something: really listening takes effort, except for sensitive
+  // people, who are tuned in to others anyway.
+  if (key === 'respond' && ctx.c.thread && me.personality.N !== 1) {
+    const m = threadMove(ctx.w, ctx.c, ctx.me, '');
+    if (m && m.friend === ctx.me && m.move === 'on' && m.turn % 2 === 1) cost = THREAD.askMoreCost;
+  }
   if (me.personality.A === -1 && ['tease', 'brag'].includes(base)) cost -= 1;
   if (def.kind === 'attack' && ctx.c.teacher) cost += 2;
-  if ((base === 'tease' || base === 'putdown') && target >= 0 && ctx.w.people[target].shirt.style === 'hoodie') cost += 1;
+  if ((base === 'tease' || base === 'putdown') && target >= 0 && hasPrompt(ctx.w, target)) cost -= 1;
   if ((def.mean || base === 'tease') && ctx.w.day < me.meanCostUntil) cost += 1;
   return Math.max(0, cost);
 }
 
 /**
- * Your collection: every card you own and how many copies (§7). Each copy can be used once a day.
- * Worked out fresh each day from who you are, so practicing, making friends and hearing stories all
- * change it.
+ * Your cards (§7): the everyday moves everyone knows, and the things you can talk about (`topics`).
+ * Playing a card doesn't use it up: ⚡ is what you spend. Worked out fresh each day from who you are, so
+ * practicing, making friends and hearing stories all change it.
  */
-export function collection(w: World, id: number): Map<string, number> {
+export function collection(w: World, id: number): Set<string> {
   const p = w.people[id];
-  const T = p.personality;
-  const out = new Map<string, number>();
-  const add = (key: string, n: number) => n > 0 && out.set(key, (out.get(key) ?? 0) + n);
-  add('ask', 3 + (T.E === 1 ? 1 : 0) + (T.O === 1 ? 1 : 0));
-  add('openup', 1);
-  add('compliment', 1 + (T.A === 1 ? 1 : 0));
-  const best = ABILITIES.reduce((b, a) => (p.abilities[a] > p.abilities[b] ? a : b), ABILITIES[0]);
-  if (p.abilities[best] >= 3) {
-    add(`help:${best}`, 1 + (p.abilities[best] >= 4 ? 1 : 0));
-    add(`brag:${best}`, 1 + (p.abilities[best] >= 5 ? 1 : 0));
-  }
-  const strong = [...p.opinions.keys()].filter((t) => Math.abs(p.opinions[t]) === 2).slice(0, 3);
-  for (const t of strong) add(`opinion:${t}:${Math.sign(p.opinions[t])}`, 1);
-  for (const [i, level] of p.interests) add(`talk:${i}`, level);
-  add('joke', 1 + Math.floor(p.abilities.humor / 2));
-  add('tease', 2 + (T.A === -1 ? 2 : 0));
-  add('putdown', 1);
-  add('invite', 1);
-  add('askout', 1);
-  if (p.partner >= 0) add('breakup', 1);
+  const out = new Set(['ask', 'compliment', 'openup', 'invite', 'askout', 'joke', 'tease', 'putdown', 'standup', 'respond', 'respond:wrap', 'respond:miss:0', 'respond:miss:1']);
+  if (p.partner >= 0) out.add('breakup');
   // A rumor you could make up about someone you can't stand (an Enemy, Bond −3 or lower), once a week.
   for (let o = 0; o < w.n && w.day - p.lastRumor >= 7; o++)
     if (o !== id && bond(w, id, o) <= -3) {
-      add(`rumor:${o}`, 1);
+      out.add(`rumor:${o}`);
       break;
     }
-  for (const sid of p.stories) {
-    const s = freshStory(w, sid);
-    if (s) add(`story:${sid}`, 1);
-  }
-  // Responding: the warmer, quieter, more open or more eager to fit in you are, the more of it.
-  add('respond', 8 + (T.A === 1 ? 2 : 0) + (T.E === -1 ? 1 : 0) + (T.O === 1 ? 1 : 0) + (T.N === 1 ? 1 : 0) + (T.statusDrive === 2 ? 1 : 0));
-  // The other lines Respond offers inside a thread (they don't use up copies).
-  for (const key of ['respond:wrap', 'respond:miss:0', 'respond:miss:1']) add(key, 1);
-  add('standup', 1 + (T.A === 1 ? 1 : 0));
-  // Practice earns extra copies.
-  for (const [k, n] of p.earned) add(k, n);
+  for (const key of topics(w, id)) out.add(key);
   return out;
 }
 
-/** How many stories (true or made up) each person can tell a day: gossip happens, but not all day. */
-export const TELLS_PER_DAY = 1;
+/**
+ * Every fresh story someone could pass on, newest first, except any they chose to let go. Not stories
+ * about themselves: nobody tells a story about someone who's right there.
+ */
+export function storyChoices(w: World, id: number): string[] {
+  const p = w.people[id];
+  return [...p.stories]
+    .filter((sid) => freshStory(w, sid) && w.stories[sid].actor !== id)
+    .sort((a, b) => w.stories[b].day - w.stories[a].day)
+    .map((sid) => `story:${sid}`)
+    .filter((k) => !p.dropped.has(k));
+}
 
 /**
- * How many uses of a card someone has left today. Telling a story and spreading a rumor share one daily
- * budget, whichever story it is.
+ * What someone can talk about: their hobbies, strong opinions and best skill (who they are), and the
+ * stories they keep track of: their STORIES_KEPT newest, unless they chose otherwise.
  */
-export function usesLeft(w: World, id: number, owned: Map<string, number>, key: string): number {
-  const used = w.people[id].used;
+export function topics(w: World, id: number): string[] {
+  const p = w.people[id];
+  const out: string[] = [];
+  for (const [i] of p.interests) out.push(`talk:${i}`);
+  for (const t of [...p.opinions.keys()].filter((t) => Math.abs(p.opinions[t]) === 2).slice(0, 3)) out.push(`opinion:${t}:${Math.sign(p.opinions[t])}`);
+  const best = ABILITIES.reduce((b, a) => (p.abilities[a] > p.abilities[b] ? a : b), ABILITIES[0]);
+  if (p.abilities[best] >= 3) out.push(`help:${best}`, `brag:${best}`);
+  return [...out, ...storyChoices(w, id).slice(0, STORIES_KEPT)];
+}
+
+/**
+ * Whether a card can be played today, beyond its ⚡. Cards aren't used up, but some things only happen so
+ * often: one story (or rumor) a day, and opening up once a week.
+ */
+export function canPlay(w: World, id: number, key: string): boolean {
+  const p = w.people[id];
   if (key.startsWith('story:') || key.startsWith('rumor:')) {
-    const told = [...used].reduce((t, [k, v]) => (k.startsWith('story:') || k.startsWith('rumor:') ? t + v : t), 0);
-    if (told >= TELLS_PER_DAY) return 0;
+    const told = [...p.used].reduce((t, [k, v]) => (k.startsWith('story:') || k.startsWith('rumor:') ? t + v : t), 0);
+    if (told >= TELLS_PER_DAY) return false;
   }
-  if (key === 'openup' && w.people[id].openUpsThisWeek >= OPEN_UPS_PER_WEEK) return 0;
-  return (owned.get(key) ?? 0) - (used.get(key) ?? 0);
+  return !(key === 'openup' && p.openUpsThisWeek >= OPEN_UPS_PER_WEEK);
+}
+
+/**
+ * What a card would do, with the repeat rule: saying the same thing to the same person again in one
+ * conversation does nothing (a second compliment just sounds odd). Answering and standing up are exempt.
+ */
+export function outcomesFor(ctx: Ctx, key: string, target: number): Outcome[] {
+  const [base, ...rest] = key.split(':');
+  if (saidAlready(ctx, key, target)) return [{ p: 1, fx: noEffects(), success: false }];
+  return CARDS[base].outcomes(ctx, target, rest.join(':'));
+}
+
+/** Whether `ctx.me` already said this card to this target in this conversation. */
+export function saidAlready(ctx: Ctx, key: string, target: number): boolean {
+  const base = key.split(':')[0];
+  if (base === 'respond' || base === 'standup') return false;
+  return ctx.c.plays.some((p) => p.actor === ctx.me && p.key === key && p.target === target);
 }
 
 export function cardName(key: string): string {

@@ -28,10 +28,10 @@ export const RESPECT_MAX = 5;
 export const RESPECT_START = 2;
 
 /** Energy. */
-export const ENERGY_MAX = 12;
-export const ENERGY_WAKE = 10;
-export const ENERGY_WAKE_RESTED = 12;
-export const ENERGY_WAKE_PHONE = 8;
+export const ENERGY_MAX = 18;
+export const ENERGY_WAKE = 15;
+export const ENERGY_WAKE_RESTED = 18;
+export const ENERGY_WAKE_PHONE = 12;
 
 /** Standing: everyone is ranked each Sunday and split into fifths, 1–5. */
 export const STANDING_LEVELS = 5;
@@ -86,7 +86,7 @@ export const BULLYING = {
   standUpMax: 5,
   /** It works: the bully loses this with everyone there... */
   shamedBond: -2,
-  shamedRespect: -2,
+  shamedRespect: -3,
   /** ...and whoever stood up gains this Respect from each. */
   standUpRespect: 1,
   /** It fails: whoever stood up loses this Respect from each. */
@@ -94,9 +94,12 @@ export const BULLYING = {
   /** Either way, the victim's Bond with whoever stood up for them, and the bully's. */
   gratefulBond: 3,
   standUpBond: -2,
+  /** A put-down that falls flat still hurts the victim this much, and costs the bully this Respect from each onlooker. */
+  flatVictimBond: -2,
+  flatRespect: -1,
   /** Gossip: each listener who doesn't back the bully likes and respects them this much less. */
-  gossipBond: -1,
-  gossipRespect: -1,
+  gossipBond: -2,
+  gossipRespect: -2,
 } as const;
 
 /** Threads: deep conversations, one turn at a time. Every number, to tweak in one place. */
@@ -115,4 +118,59 @@ export const THREAD = {
   missBond: { 1: -1, 3: -1, 5: -2 },
   /** Going deeper than the friendship allows. */
   tooSoonBond: -1,
+  /** Asking more costs this much ⚡: really listening takes effort. Every other reply is free. */
+  askMoreCost: 1,
+  /** ...and gives whoever's telling it this much: being listened to is energizing. */
+  listenedEnergy: 1,
 } as const;
+
+/**
+ * What each way of breaking the flow gets you, besides the Bond it costs (THREAD.missBond): each is
+ * tempting for a reason, the way it is in real life.
+ * - Give advice: they respect you for it (★ from them).
+ * - Make a joke of it: it costs them a little more, but the others laugh (★ from each onlooker).
+ * - Make it about you: the others relate (♥ with each onlooker).
+ * - Brush it off, Change the subject: you're spared the effort (⚡ back).
+ * - Push for more: you find out what they love, so your questions land better.
+ */
+export const MISS_UPSIDE = {
+  adviceRespect: 1,
+  jokeRespect: 1,
+  jokeExtraBond: -1,
+  relateBond: 1,
+  easyEnergy: 1,
+} as const;
+
+/**
+ * Stories you keep track of at once, to pass on: news comes and goes, and you choose what's worth
+ * telling. (Your hobbies, opinions and skills are who you are: those you always have.)
+ */
+export const STORIES_KEPT = 3;
+
+/**
+ * Extra ⚡ to say something to one person of the other gender you haven't met: at this age, that takes
+ * more nerve, which is much of why early friendships are mostly with your own gender.
+ */
+export const STRANGER_OTHER_GENDER_COST = 1;
+
+/**
+ * Dice. Some cards are settled by a roll of two dice: the total plus the card's modifiers must reach
+ * the card's need. 7 or more lands about 6 times in 10; each +1 or −1 moves it by about 1 in 6.
+ */
+export const DICE = {
+  need: 7,
+  /** Asking more about what someone just told you usually lands... */
+  askMoreNeed: 5,
+  /** ...unless you're not close enough yet for that step (THREAD.needsBond). */
+  tooSoon: -3,
+} as const;
+
+/**
+ * Of edgy students, this share are status-hungry too (on top of anyone who is anyway): the bully's
+ * personality, about one student in six. They're tempted to put people down; the cards make it a losing
+ * strategy over a semester.
+ */
+export const EDGY_STATUS_HUNGRY = 0.6;
+
+/** Stories you can tell in a day (rumors included): telling more is just gossiping. */
+export const TELLS_PER_DAY = 1;
