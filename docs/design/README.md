@@ -85,6 +85,8 @@ Read in this order:
 13. [Scenes on a moving board](scenes.md) — the direction being tried now:
     written scenes cast from a living school, resolved by 2d6 with printed
     reasons. How to write them: [scene-writing.md](scene-writing.md).
+14. [Crowds](crowds.md) — lunch crowds as real units: leaders, gatekeeping,
+    loyalty, reputation, takeovers and splits.
 
 Also:
 

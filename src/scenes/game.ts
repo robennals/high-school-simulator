@@ -4,13 +4,14 @@
  * quiet moment; the rest of the school lives its own day off-screen.
  */
 import { CHALLENGE, ENERGY_MAX, ENERGY_WAKE, ENERGY_WAKE_PHONE, ENERGY_WAKE_RESTED, LEVEL } from '../cards/rules';
-import { recomputeStanding, weekly } from '../cards/school';
+import { recomputeStanding } from '../cards/school';
 import type { World } from '../cards/types';
 import { applyEffects, bond, createWorld, friendsOf, isFriend, noEffects, outranks, together } from '../cards/world';
 import { Rng } from '../sim/rng';
 import { SCENES } from './data';
 import { available, fill, oddsOf, startScene, step, type SceneRun } from './engine';
-import { seat, tableLife, usualTables } from './offscreen';
+import { crowds, letsIn, placeInCrowd, recordLunch } from './crowds';
+import { lunchTables, seat, sunday, tableLife, usualTables } from './offscreen';
 import { MOVES, type Place, type SceneTemplate } from './types';
 
 /** How the game talks to whoever is playing: a person at a terminal, or a bot. */
@@ -70,6 +71,7 @@ function names(g: Game, ids: number[]): string {
  */
 function describe(g: Game, ids: number[]): string {
   const w = g.w;
+  const crowd = crowdName(g, ids);
   const ppl = ids.map((id) => w.people[id]);
   const girls = ppl.filter((q) => q.gender === 'girl').length;
   const who = girls === ppl.length ? 'girls' : girls === 0 ? 'boys' : 'kids';
@@ -87,6 +89,7 @@ function describe(g: Game, ids: number[]): string {
   const known = ids.filter((id) => bond(w, g.you, id) >= LEVEL.acquaintances);
   const oldSchool = ids.filter((id) => w.people[id].feeder === w.people[g.you].feeder).length;
   return [
+    crowd,
     `${ids.length} ${look && look !== 'plain' ? `${look} ` : ''}${who}${act ? ` from ${act}` : ''}`,
     status,
     tight ? 'a tight crowd: all friends with each other' : '',
@@ -194,12 +197,21 @@ export async function playDay(g: Game, p: Player) {
     p.say(`\nClass, period ${period + 1}, next to ${names(g, classmates)}.`);
     await slot(g, 'class', classmates, p);
     // Lunch: pick a table; everyone else's tables live their own lunch.
-    const tables = seat(w, Math.ceil(w.n / 7), 8, [g.you], usualTables(w));
-    const shown = [...tables].sort((a, b) => score(g, b) - score(g, a)).slice(0, 4).concat(g.rng.shuffle([...tables]).slice(0, 1));
-    const unique = [...new Set(shown)];
-    const t = await p.choose('\nLunch. Where do you sit?', [...unique.map((tb) => `With ${describe(g, tb)}`), 'Alone']);
-    const table = unique[t] ?? [];
-    for (const tb of tables) tableLife(w, tb);
+    const tables = seat(w, lunchTables(w), 8, [g.you], usualTables(w));
+    const c = crowds(w);
+    const tableNo = (tb: number[]) => usualTables(w)[tb[0]];
+    // Your crowd's table first, then the tables you'd most like, then one at random.
+    const mine = tables.filter((tb) => tableNo(tb) === c.of[g.you]);
+    const ranked = [...tables].sort((a, b) => score(g, b) - score(g, a));
+    const shown = [...new Set([...mine, ...ranked.slice(0, 4), ...g.rng.shuffle([...tables]).slice(0, 1)])];
+    // You can always pull up a chair, unless a crowd's leader keeps you out.
+    const open = shown.filter((tb) => letsIn(w, c, tableNo(tb), g.you));
+    for (const tb of shown.filter((x) => !open.includes(x))) p.say(`  (${crowdName(g, tb)} has no room for you: ${first(g, c.leader.get(tableNo(tb))!)} is cool to you.)`);
+    const t = await p.choose('\nLunch. Where do you sit?', [...open.map((tb) => `With ${describe(g, tb)}`), 'Alone']);
+    const table = open[t] ?? [];
+    usualTables(w)[g.you] = table.length ? tableNo(table) : -1;
+    for (const tb of tables) tableLife(w, tb === table ? [...tb, g.you] : tb, g.you);
+    recordLunch(w);
     await slot(g, 'lunch', table, p);
     // After school: your activity, a hangout someone said yes to, or home.
     const friend = w.hangouts.find(([a]) => a === g.you)?.[1];
@@ -233,10 +245,21 @@ export async function playDay(g: Game, p: Player) {
   }
   recomputeStanding(w);
   if (dow === 6) {
-    weekly(w);
+    sunday(w, [g.you]);
     p.say(`\n━━ End of week ${Math.floor(w.day / 7) + 1} ━━\n${ladder(g)}`);
   }
   w.day++;
+}
+
+/** The crowd that usually sits with these people: "Ethan's crowd", "your crowd", or nothing for a loose group. */
+function crowdName(g: Game, ids: number[]): string {
+  const c = crowds(g.w);
+  const counts = new Map<number, number>();
+  for (const id of ids) if (c.of[id] >= 0) counts.set(c.of[id], (counts.get(c.of[id]) ?? 0) + 1);
+  const [t, n] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? [-1, 0];
+  if (t < 0 || n * 2 < ids.length) return '';
+  if (t === c.of[g.you]) return c.leader.get(t) === g.you ? 'your crowd (you lead it)' : 'your crowd';
+  return `${first(g, c.leader.get(t)!)}’s crowd`;
 }
 
 /** How appealing a group is to show first: friends, then people who like you. */
@@ -254,7 +277,11 @@ export function board(g: Game): string {
   const w = g.w;
   const tied = [...w.rank].filter((r) => r === w.rank[g.you]).length - 1;
   const friends = friendsOf(w, g.you).map((id) => first(g, id));
-  return `You: #${place(g)} of ${w.n}${tied ? ` (tied with ${tied})` : ''}, outrank ${w.rank[g.you]} · ⚡${w.people[g.you].energy} · grades ${w.people[g.you].grades}/10 · friends: ${friends.length ? friends.join(', ') : 'none yet'}`;
+  const c = crowds(w);
+  const inCrowd = placeInCrowd(w, c, g.you);
+  const lead = c.leader.get(c.of[g.you]);
+  const crowd = !inCrowd ? 'no crowd yet' : lead === g.you ? `you lead your crowd of ${inCrowd.of + 1}` : `in ${first(g, lead!)}’s crowd, outranking ${inCrowd.outrank} of the other ${inCrowd.of}`;
+  return `You: #${place(g)} of ${w.n}${tied ? ` (tied with ${tied})` : ''}, outrank ${w.rank[g.you]} · ${crowd} · ⚡${w.people[g.you].energy} · grades ${w.people[g.you].grades}/10 · friends: ${friends.length ? friends.join(', ') : 'none yet'}`;
 }
 
 /** Who you outrank, and who outranks you, face to face. */

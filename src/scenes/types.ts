@@ -48,7 +48,9 @@ export type Effect =
   /** `debtor` owes you a favor. */
   | { kind: 'favor'; debtor: Role }
   /** You and `with` will hang out after school. */
-  | { kind: 'hangout'; with: Role };
+  | { kind: 'hangout'; with: Role }
+  /** You take `with` to a new table: a new crowd that you lead (crowd rule 6). */
+  | { kind: 'split'; with: Role[] };
 
 export interface Outcome {
   /** What happens, in second person. Placeholders: {role} for a first name, {role.he}/{role.him}/{role.his}. */

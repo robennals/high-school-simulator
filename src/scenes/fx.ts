@@ -13,3 +13,5 @@ export const grades = (d: number): Effect => ({ kind: 'grades', d });
 export const story = (s: 'putdown' | 'leaveout' | 'turneddown' | 'lied', actor: Role, target: Role): Effect => ({ kind: 'story', story: s, actor, target });
 export const favor = (debtor: Role): Effect => ({ kind: 'favor', debtor });
 export const hangout = (w: Role): Effect => ({ kind: 'hangout', with: w });
+/** You split off with these crowd-mates: a new crowd at a new table, which you lead. */
+export const split = (...w: Role[]): Effect => ({ kind: 'split', with: w });

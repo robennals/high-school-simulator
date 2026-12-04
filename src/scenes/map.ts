@@ -4,9 +4,9 @@
  * feel about you.
  */
 import { LEVEL } from '../cards/rules';
-import { bond, deference, friendsOf, outranks, respect } from '../cards/world';
+import { bond, friendsOf, outranks, respect } from '../cards/world';
 import { first, place, type Game } from './game';
-import { usualTables } from './offscreen';
+import { crowds, letsIn } from './crowds';
 import { MOVES } from './types';
 
 /** Someone respects you when their Respect for you is at least this (it starts at 2). */
@@ -28,25 +28,25 @@ function toYou(g: Game, id: number): string {
   return heart + rank;
 }
 
-/** The leader of a crowd: the member the others give way to most. */
-function leader(g: Game, ids: number[]): number {
-  const given = (id: number) => ids.reduce((s, o) => (o === id ? s : s + deference(g.w, o, id)), 0);
-  return ids.reduce((a, b) => (given(b) > given(a) ? b : a));
-}
-
 export function schoolMap(g: Game): string {
   const w = g.w;
-  const habit = usualTables(w);
-  const crowds = new Map<number, number[]>();
-  for (let id = 0; id < w.n; id++) if (id !== g.you && habit[id] >= 0) crowds.set(habit[id], [...(crowds.get(habit[id]) ?? []), id]);
-  const list = [...crowds.values()].sort((a, b) => Math.min(...a.map((id) => place(g, id))) - Math.min(...b.map((id) => place(g, id))));
-  const lines = ['', '═══ The School Map ═══', 'Lunch crowds, highest first. Each person: name #place (outranks N, respected by N). Toward you: ♥ likes you, ♥♥ friend, ✗ dislikes you, ▲ outranks you, ▼ you outrank them.'];
-  for (const ids of list) {
-    const lead = leader(g, ids);
-    const members = [...ids].sort((a, b) => place(g, a) - place(g, b)).map((id) => `${id === lead ? '★' : ''}${first(g, id)} #${place(g, id)} (${w.rank[id]}, ${respectedBy(g, id)})${toYou(g, id) ? ` ${toYou(g, id)}` : ''}`);
-    const tight = ids.filter((a) => ids.some((b) => b !== a && bond(w, a, b) >= LEVEL.friends)).length;
-    lines.push(`• ${first(g, lead)}’s crowd · ${tight} of ${ids.length} have a friend here: ${members.join(', ')}`);
+  const c = crowds(w);
+  const list = [...c.members.entries()].sort(([, a], [, b]) => Math.min(...a.map((id) => place(g, id))) - Math.min(...b.map((id) => place(g, id))));
+  const lines = [
+    '',
+    '═══ The School Map ═══',
+    'Crowds (who usually sits together), highest first. ★ leads the crowd. Each person: name #place (outranks N, respected by N).',
+    'Toward you: ♥ likes you, ♥♥ friend, ✗ dislikes you, ▲ outranks you, ▼ you outrank them.',
+  ];
+  for (const [t, ids] of list) {
+    const lead = c.leader.get(t)!;
+    const members = [...ids].sort((a, b) => place(g, a) - place(g, b)).map((id) => `${id === lead ? '★' : ''}${id === g.you ? 'YOU' : first(g, id)} #${place(g, id)} (${w.rank[id]}, ${respectedBy(g, id)})${id !== g.you && toYou(g, id) ? ` ${toYou(g, id)}` : ''}`);
+    const name = t === c.of[g.you] ? 'Your crowd' : `${first(g, lead)}’s crowd`;
+    const shut = t !== c.of[g.you] && !letsIn(w, c, t, g.you) ? ' · no room for you' : '';
+    lines.push(`• ${name}${shut}: ${members.join(', ')}`);
   }
+  const loners = [...c.of.keys()].filter((id) => id !== g.you && c.of[id] < 0).map((id) => first(g, id));
+  if (loners.length) lines.push(`• No crowd: ${loners.join(', ')}`);
   const over: string[] = [];
   const under: string[] = [];
   const fans: string[] = [];

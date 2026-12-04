@@ -4,6 +4,7 @@
  */
 import { LEVEL } from '../cards/rules';
 import { bond, friendsOf, isFriend, outranks } from '../cards/world';
+import { crowds } from './crowds';
 import type { SceneCtx } from './types';
 
 export type CastCtx = Omit<SceneCtx, 'cast'>;
@@ -83,4 +84,13 @@ export const notFriends = (ctx: CastCtx, not: number[] = []) => here(ctx, not).f
 export function most(ctx: CastCtx, ids: number[], score: (p: number) => number): number | undefined {
   const s = (p: number) => score(p) + ctx.w.rng.next();
   return ids.length ? ids.reduce((a, b) => (s(b) > s(a) ? b : a)) : undefined;
+}
+
+/** Your crowd-mates here (crowd rule 1), and your crowd's leader if they're here and it isn't you. */
+export function crowdHere(ctx: CastCtx): { mates: number[]; leader: number | undefined } {
+  const c = crowds(ctx.w);
+  const t = c.of[ctx.you];
+  if (t < 0) return { mates: [], leader: undefined };
+  const lead = c.leader.get(t);
+  return { mates: here(ctx).filter((p) => c.of[p] === t), leader: lead !== ctx.you && ctx.present.includes(lead!) ? lead : undefined };
 }

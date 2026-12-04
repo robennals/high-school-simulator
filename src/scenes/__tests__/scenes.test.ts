@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createWorld } from '../../cards/world';
+import { bond, createWorld } from '../../cards/world';
 import { Rng } from '../../sim/rng';
 import { SCENES } from '../data';
 import { available, fill, oddsOf, startScene, step, type SceneRun } from '../engine';
 import { chances } from '../roll';
+import { backers, contestWon, crowdPull, crowds, letsIn, recordLunch, side, splitOff, usualTables } from '../crowds';
 import { newGame, playDay } from '../game';
 import type { Place, SceneTemplate } from '../types';
 
@@ -20,6 +21,11 @@ function castSomewhere(t: SceneTemplate, seed: number): SceneRun | null {
   for (let tries = 0; tries < 400; tries++) {
     const pool = rng.shuffle([...Array(w.n).keys()].filter((p) => p !== 0));
     const present = [...new Set([...(tries % 2 ? rng.shuffle(friends).slice(0, 2) : []), ...pool.slice(0, 2 + rng.int(6))])];
+    // A crowd: the player, the people here, and two crowd-mates who aren't here, at table 0 all week.
+    const lunch = usualTables(w);
+    lunch.fill(-1);
+    for (const p of [0, ...present, ...pool.slice(10, 12)]) lunch[p] = 0;
+    for (let d = 0; d < 5; d++) recordLunch(w);
     for (const place of t.places) {
       const run = startScene(t, { w, you: 0, place, present });
       if (run) return run;
@@ -115,5 +121,86 @@ describe('scenes', () => {
     expect(g.w.day).toBe(7);
     expect(said.some((t) => t.includes('✦'))).toBe(true);
     expect(said.some((t) => t.includes('End of week 1'))).toBe(true);
+  });
+});
+
+describe('crowds', () => {
+  /** A school where 0–4 sit at table 2 and 5–7 at table 3, every day this week. */
+  function school() {
+    const w = createWorld({ students: 20, seed: 4 });
+    w.bond.fill(0);
+    w.met.fill(1); // they've all met: no first impressions
+    const lunch = usualTables(w);
+    lunch.fill(-1);
+    for (const p of [0, 1, 2, 3, 4]) lunch[p] = 2;
+    for (const p of [5, 6, 7]) lunch[p] = 3;
+    for (let d = 0; d < 5; d++) recordLunch(w);
+    return w;
+  }
+  const like = (w: ReturnType<typeof school>, a: number, b: number, v: number) => (w.bond[a * w.n + b] = w.bond[b * w.n + a] = v);
+
+  it('makes a crowd of whoever usually sits together, led by who they give way to most', () => {
+    const w = school();
+    for (const p of [0, 2, 3, 4]) w.deference[p * w.n + 1] = 4;
+    const c = crowds(w);
+    expect(c.members.get(2)).toEqual([0, 1, 2, 3, 4]);
+    expect(c.leader.get(2)).toBe(1);
+    expect(c.of[9]).toBe(-1);
+  });
+
+  it('keeps the leader until someone the crowd backs beats them in front of it', () => {
+    const w = school();
+    for (const p of [0, 2, 3, 4]) w.deference[p * w.n + 1] = 4;
+    crowds(w);
+    contestWon(w, 2, 1, [0, 1, 2, 3, 4]); // the crowd still gives way to 1 more
+    expect(crowds(w).leader.get(2)).toBe(1);
+    for (const p of [0, 1, 3, 4]) w.deference[p * w.n + 2] = 5;
+    contestWon(w, 2, 1, [1, 2]); // not in front of the crowd
+    expect(crowds(w).leader.get(2)).toBe(1);
+    contestWon(w, 2, 1, [0, 1, 2, 3, 4]);
+    expect(crowds(w).leader.get(2)).toBe(2);
+  });
+
+  it('lets a leader keep out someone they dislike', () => {
+    const w = school();
+    for (const p of [0, 2, 3, 4]) w.deference[p * w.n + 1] = 4;
+    const c = crowds(w);
+    expect(letsIn(w, c, 2, 9)).toBe(true);
+    like(w, 1, 9, -2);
+    expect(letsIn(w, c, 2, 9)).toBe(false);
+    expect(letsIn(w, c, 2, 0)).toBe(true); // members always have a seat
+  });
+
+  it('has a crowd back its own against outsiders, and friends back friends first', () => {
+    const w = school();
+    const c = crowds(w);
+    expect(side(w, c, 2, 0, 5)).toBe(1); // crowd-mate 0 against outsider 5
+    like(w, 2, 5, 8);
+    expect(side(w, c, 2, 0, 5)).toBe(-1); // but 5 is 2's friend
+  });
+
+  it('rubs a crowd’s reputation off on its members, one step a week', () => {
+    const w = school();
+    for (const p of [0, 2, 3, 4]) w.deference[p * w.n + 1] = 4;
+    w.deference[9 * w.n + 1] = 5; // an outsider looks up to the leader
+    crowdPull(w, crowds(w));
+    expect(w.deference[9 * w.n + 0]).toBe(3);
+    expect(w.deference[9 * w.n + 5]).toBe(2); // not in that crowd
+  });
+
+  it('lets you split off with friends who aren’t close to the leader, and lead the new crowd', () => {
+    const w = school();
+    for (const p of [0, 2, 3, 4]) w.deference[p * w.n + 1] = 4;
+    like(w, 0, 3, 8);
+    like(w, 0, 4, 8);
+    like(w, 1, 4, 5); // 4 is Friendly with the leader: stays
+    expect(backers(w, crowds(w), 0)).toEqual([3]);
+    like(w, 1, 4, 1);
+    expect(backers(w, crowds(w), 0)).toEqual([3, 4]);
+    expect(splitOff(w, 0, [3, 4], 6)).toBe(true);
+    const c = crowds(w);
+    expect(c.members.get(c.of[0])).toEqual([0, 3, 4]);
+    expect(c.leader.get(c.of[0])).toBe(0);
+    expect(bond(w, 1, 0)).toBe(-2);
   });
 });

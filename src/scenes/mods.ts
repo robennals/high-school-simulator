@@ -3,9 +3,9 @@
  * player can see and learn from — who likes you, who outranks you, who's on your side, what you're good at.
  */
 import { LEVEL } from '../cards/rules';
-import { backsBully } from '../cards/cards';
-import { bond, deference, isFriend, outranks } from '../cards/world';
+import { bond, isFriend, outranks } from '../cards/world';
 import { best } from './cast';
+import { crowds, side } from './crowds';
 import type { Ability, ModRule, Role, SceneCtx } from './types';
 
 const first = (ctx: SceneCtx, id: number) => ctx.w.people[id].name.split(' ')[0];
@@ -33,21 +33,22 @@ export const rank =
   };
 
 /**
- * The room decides: everyone watching sides with you or with `against`. Their Friends are on their side;
- * anyone else adds up how much more they like you and give way to you than to them. More on your side
+ * The room decides: everyone watching sides with you or with `against`. Friends back friends; a crowd backs
+ * its own against outsiders; anyone else adds up how much more they like you and give way to you than to them. More on your side
  * +1, a lot more +2 (and the same the other way).
  */
 export const room =
   (against: Role): ModRule =>
   (ctx) => {
     const them = ctx.cast[against];
+    const c = crowds(ctx.w);
     let mine = 0;
     let theirs = 0;
     for (const l of ctx.present) {
       if (l === them || Object.values(ctx.cast).includes(l)) continue;
-      const side = backsBully(ctx.w, l, them, ctx.you) ? -1 : Math.sign(bond(ctx.w, l, ctx.you) - bond(ctx.w, l, them) + deference(ctx.w, l, ctx.you) - deference(ctx.w, l, them));
-      if (side > 0) mine++;
-      else if (side < 0) theirs++;
+      const s = side(ctx.w, c, l, ctx.you, them);
+      if (s > 0) mine++;
+      else if (s < 0) theirs++;
     }
     if (mine === theirs) return [];
     const d = mine > theirs ? (mine >= theirs + 2 ? 2 : 1) : theirs >= mine + 2 ? -2 : -1;

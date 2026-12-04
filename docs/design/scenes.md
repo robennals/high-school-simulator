@@ -109,7 +109,10 @@ deals a scene that fits the people there, or a quiet moment. Each Sunday the
 school rules run (Bonds fade, Respect pulls Deference, ranks are recounted)
 and you see the ladder.
 
-## The first 20 scenes
+## The scenes so far
+
+Crowds as units: [crowds.md](crowds.md).
+
 
 | Scene | Where | Shows |
 | --- | --- | --- |
@@ -133,6 +136,9 @@ and you see the ladder.
 | The late-night call | evening | Listening before fixing |
 | The crush | hallway | Asking someone out leaves them an out |
 | Double-booked | evening | Two plans, one evening, and who hears about it |
+| Friday plans | lunch | A crowd's leader decides its plans; change them with the crowd behind you |
+| Don't save a seat | lunch | Leaders keep power by deciding who's in |
+| By the windows | lunch | Most crowds change by splitting, not overthrowing |
 
 ## Open questions
 

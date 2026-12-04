@@ -5,6 +5,8 @@
 import { newStory } from '../cards/convo';
 import { CHALLENGE, ENERGY_MAX, FAVOR_DAYS } from '../cards/rules';
 import { applyEffects, deference, noEffects } from '../cards/world';
+import { contestWon, splitOff } from './crowds';
+import { lunchTables } from './offscreen';
 import type { Rng } from '../sim/rng';
 import { chances, roll, total, type Result, type Rolled } from './roll';
 import { drained, modsFor } from './mods';
@@ -102,7 +104,9 @@ export function apply(effects: readonly Effect[], ctx: SceneCtx) {
         const d = CHALLENGE.winBy;
         fx.deference.push({ from: loser, to: winner, d }, { from: winner, to: loser, d: -d });
         for (const l of watchers(ctx, [winner, loser])) fx.deference.push({ from: l, to: winner, d }, { from: l, to: loser, d: -d });
-        break;
+        applyEffects(w, fx, ctx.you, here);
+        contestWon(w, winner, loser, here);
+        continue;
       }
       case 'respect': {
         const to = id(ctx, e.to);
@@ -131,6 +135,9 @@ export function apply(effects: readonly Effect[], ctx: SceneCtx) {
         break;
       case 'hangout':
         w.hangouts.push([ctx.you, id(ctx, e.with)]);
+        break;
+      case 'split':
+        splitOff(w, ctx.you, e.with.map((r) => id(ctx, r)), lunchTables(w));
         break;
     }
     applyEffects(w, fx, ctx.you, here);
