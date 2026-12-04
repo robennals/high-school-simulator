@@ -11,6 +11,7 @@ import { first, newGame, place, playDay, type Choice, type Game, type Player, ty
 import { personInfo, type PersonInfo } from '../scenes/map';
 import { MOVES } from '../scenes/types';
 import type { Rolled } from '../scenes/roll';
+import { placeText, type PersonLine } from '../scenes/talk';
 
 const app = document.getElementById('app')!;
 
@@ -160,12 +161,36 @@ function say(text: string, kind: SayKind = 'text', roll?: Rolled) {
 
 const pct = (n36: number) => Math.round((100 * n36) / 36);
 
-/** A choice card: its move, label and cost, and if it's rolled, an odds bar and every reason. */
+/** One person's line: name, place, manner, what they're into, how they feel about you, and your chemistry. */
+function personRow(p: PersonLine): HTMLElement {
+  return el(
+    `div.person.${p.toYou.replace(/ /g, '-')}`,
+    {},
+    el('span.pname', {}, `${p.leads ? '★ ' : ''}${p.name}`),
+    el('span.pplace', { title: 'Place on the ladder (— until they outrank anyone)' }, placeText(p)),
+    el(`span.pmanner.${p.manner}`, { title: 'Their manner: warm people are easier to approach, sharp ones harder; loud ones love a joke' }, [p.manner, p.energy].filter(Boolean).join(', ')),
+    el('span.pinto', { title: 'What they’re into' }, p.into.length ? p.into.join(', ') : '—'),
+    el('span.ptoyou', { title: 'How they feel about you' }, p.toYou),
+    el('span.pchem', { title: 'How well you get on (? until you’ve spent time together)' }, p.chemistry),
+  );
+}
+
+/** A choice card: its move, label and cost; the people it puts you with; if it's rolled, an odds bar and every reason; and what each result does. */
 function card(c: Choice, pick: () => void): HTMLElement {
   const b = el('button.choice', { onclick: pick });
   if (c.move) b.append(el('span.move', { title: Object.values(MOVES).find((m) => m.name === c.move)?.means ?? '' }, c.move));
-  b.append(el('span.label', {}, c.label));
+  const single = c.people?.length === 1 && c.people[0].name === c.label;
+  if (!single) b.append(el('span.label', {}, c.label));
   if (c.cost) b.append(el('span.cost', {}, `${c.cost}⚡`));
+  if (c.people?.length)
+    b.append(
+      el(
+        'div.people',
+        {},
+        el('div.person.head', {}, el('span', {}, 'name'), el('span', {}, 'ladder'), el('span', {}, 'manner'), el('span', {}, 'into'), el('span', {}, 'toward you'), el('span.pchem', {}, 'click')),
+        ...c.people.map(personRow),
+      ),
+    );
   if (c.odds) {
     const o = c.odds;
     b.append(
@@ -175,9 +200,10 @@ function card(c: Choice, pick: () => void): HTMLElement {
         el('div.bar', {}, el('span.hit', { style: `width:${pct(o.hit)}%` }), el('span.mixed', { style: `width:${pct(o.mixed)}%` }), el('span.miss', { style: `width:${pct(o.miss)}%` })),
         el('div.nums', {}, `works ${pct(o.hit)}% · at a cost ${pct(o.mixed)}% · fails ${pct(o.miss)}%`),
         el('div.why', {}, o.mods.length ? o.mods.map((m) => `${m.d > 0 ? '+' : '−'}${Math.abs(m.d)} ${m.why}`).join(' · ') : 'nothing helping or hurting'),
+        c.effects ? el('div.effects', {}, el('span.e-hit', {}, `✓ ${c.effects.hit}`), el('span.e-mixed', {}, `~ ${c.effects.mixed}`), el('span.e-miss', {}, `✗ ${c.effects.miss}`)) : null,
       ),
     );
-  } else if (c.move) b.append(el('div.why', {}, 'no roll: this just happens'));
+  } else if (c.move) b.append(el('div.why', {}, `no roll: ${c.effects?.hit ?? 'this just happens'}`));
   return b;
 }
 

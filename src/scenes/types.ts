@@ -118,6 +118,7 @@ export type Move =
   | 'gossip' // pass on a story
   | 'laughoff' // take a jab lightly
   | 'goalong' // agree, laugh along, keep the peace
+  | 'joke' // try to make people laugh
   | 'withdraw'; // say nothing, leave, let it go
 
 /** Each move's name and what it is, as the player sees them. */
@@ -135,6 +136,7 @@ export const MOVES: Record<Move, { name: string; means: string }> = {
   gossip: { name: 'Gossip', means: 'pass on a story' },
   laughoff: { name: 'Laugh it off', means: 'take a jab lightly, so it doesn’t land' },
   goalong: { name: 'Go along', means: 'agree, laugh along, keep the peace' },
+  joke: { name: 'Joke', means: 'try to make people laugh: liked and respected if it lands, less respected if it flops' },
   withdraw: { name: 'Hold back', means: 'say nothing, step away, let it go' },
 };
 

@@ -7,6 +7,7 @@
 import { createInterface } from 'node:readline/promises';
 import { board, newGame, playDay, type Choice, type Player, type SayKind } from '../scenes/game';
 import { rules, schoolMap } from '../scenes/map';
+import { lineText } from '../scenes/talk';
 import { Rng } from '../sim/rng';
 
 const arg = (name: string, fallback: number) => {
@@ -32,14 +33,20 @@ function show(text: string, kind: SayKind = 'text') {
 
 const pct = (n36: number) => `${Math.round((100 * n36) / 36)}%`;
 
-/** A choice as one or two lines: its move, label and cost, then the odds with every reason. */
+/** A choice: its move, label and cost; each person it puts you with; the odds with every reason; and what each result does. */
 function line(c: Choice): string {
   const tag = c.move && !c.label.toLowerCase().startsWith(c.move.toLowerCase()) ? `[${c.move}] ` : '';
-  const head = `${tag}${c.label}${c.cost ? ` (${c.cost}⚡)` : ''}`;
-  if (!c.odds) return c.move ? `${head}  — no roll` : head;
-  const o = c.odds;
-  const why = o.mods.length ? o.mods.map((m) => `${m.d > 0 ? '+' : '−'}${Math.abs(m.d)} ${m.why}`).join(', ') : 'nothing helping or hurting';
-  return `${head}\n          roll 2d6 ${o.mod >= 0 ? '+' : '−'}${Math.abs(o.mod)} (${why}): works ${pct(o.hit)} · at a cost ${pct(o.mixed)} · fails ${pct(o.miss)}`;
+  const out = [`${tag}${c.label}${c.cost ? ` (${c.cost}⚡)` : ''}`];
+  const pad = '          ';
+  for (const pl of c.people ?? []) if (!(c.people!.length === 1 && pl.name === c.label)) out.push(`${pad}${lineText(pl)}`);
+  if (c.people?.length === 1 && c.people[0].name === c.label) out[0] = `${tag}${lineText(c.people[0])}`;
+  if (c.odds) {
+    const o = c.odds;
+    const why = o.mods.length ? o.mods.map((m) => `${m.d > 0 ? '+' : '−'}${Math.abs(m.d)} ${m.why}`).join(', ') : 'nothing helping or hurting';
+    out.push(`${pad}roll 2d6 ${o.mod >= 0 ? '+' : '−'}${Math.abs(o.mod)} (${why}): works ${pct(o.hit)} · at a cost ${pct(o.mixed)} · fails ${pct(o.miss)}`);
+    if (c.effects) out.push(`${pad}✓ ${c.effects.hit}  ~ ${c.effects.mixed}  ✗ ${c.effects.miss}`);
+  } else if (c.effects) out.push(`${pad}${c.effects.hit}`);
+  return out.join('\n');
 }
 
 let player: Player;

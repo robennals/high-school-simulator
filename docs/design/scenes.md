@@ -103,11 +103,32 @@ After 8 weeks with no player (seed 3): 3.2 Friends per student, 4% with none,
 
 ## A day
 
-Before school, lunch, after school, and an evening choice. In each, you pick
-where to be (which table, which group by the lockers); the storyteller then
-deals a scene that fits the people there, or a quiet moment. Each Sunday the
-school rules run (Bonds fade, Respect pulls Deference, ranks are recounted)
-and you see the ladder.
+Before school, a class, lunch, after school, and an evening.
+
+1. **Choose who to be with.** Groups at the lockers and tables at lunch are
+   shown as their people, each on their own line: **ladder** place (— until
+   they outrank anyone), **manner** (warm, sharp or easygoing; loud or quiet),
+   what they're **into**, how they feel **toward you** (your friend, likes you,
+   knows you, stranger, dislikes you), and how well you **click** (? until
+   you've spent time together).
+2. **Then, either a written scene** (35–45% of the time) **or you choose who to
+   talk to and how** (`src/scenes/talk.ts`):
+
+   | Action | Odds from | Works | Fails |
+   | --- | --- | --- | --- |
+   | Ask about what they're into | they love it +1, you're into it too +1, how they feel about you (or their manner) | they like you more (+2) | ⚡−1 |
+   | Crack a joke (1⚡) | your Humor, loud +1 / quiet −1 | liked (+1) and respected by everyone here | respected less |
+   | Ask how things work here | how they feel about you (or their manner), ladder | they like you more (+2) | ⚡−1 |
+   | Take them down a peg (1⚡) | rank or ladder, the room | you rise over them in front of everyone; they like you less | they rise over you |
+
+   So choosing a group chooses both the risk and the reward.
+3. **Every choice card says what each result does** ("✓ Tyler likes you more
+   (+2) · ~ … · ✗ ⚡−1"), for written scenes too.
+4. **The evening:** homework, rest, your phone, a call, asking a friend for
+   help, or trying out for a team.
+
+Each Sunday the school rules run (Bonds fade, Respect pulls Deference, ranks
+are recounted, crowd news) and you see the ladder.
 
 ## The scenes so far
 

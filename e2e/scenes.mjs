@@ -25,6 +25,7 @@ await page.screenshot({ path: `${outDir}/02-first-choice.png` });
 // Click through the days: mostly the first option, sometimes the last, like a player with a plan.
 let clicks = 0;
 let sceneShot = false;
+const shots = new Set();
 for (;;) {
   const day = await page.$$eval('.day', (d) => d.length);
   if (day > days) break;
@@ -32,6 +33,15 @@ for (;;) {
   if (!cards.length) {
     await page.waitForTimeout(50);
     continue;
+  }
+  const prompt = await page.$eval('.prompt', (p) => p.textContent).catch(() => '');
+  if (!shots.has('who') && prompt.startsWith('Who do you talk to')) {
+    await page.screenshot({ path: `${outDir}/03-who.png` });
+    shots.add('who');
+  }
+  if (!shots.has('talk') && shots.has('who') && (await page.$('.choice .effects'))) {
+    await page.screenshot({ path: `${outDir}/03b-talk.png` });
+    shots.add('talk');
   }
   if (!sceneShot && (await page.$('.choice .odds'))) {
     await page.screenshot({ path: `${outDir}/03-scene-choice.png` });

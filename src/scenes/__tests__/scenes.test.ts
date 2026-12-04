@@ -11,7 +11,7 @@ import { backers, belongings, contestWon, crowdPull, crowds, letsIn, loyalty, re
 import { newGame, playDay } from '../game';
 import type { Place, SceneTemplate } from '../types';
 
-const MOVES = new Set(['approach', 'help', 'ask', 'assert', 'standup', 'include', 'exclude', 'openup', 'listen', 'invite', 'gossip', 'laughoff', 'goalong', 'withdraw']);
+const MOVES = new Set(['approach', 'help', 'ask', 'assert', 'standup', 'include', 'exclude', 'openup', 'listen', 'invite', 'gossip', 'laughoff', 'goalong', 'joke', 'withdraw']);
 
 /** Try random groups of people (always mixing in some of the player's friends) until the scene can be cast. */
 function castSomewhere(t: SceneTemplate, seed: number): SceneRun | null {

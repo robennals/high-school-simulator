@@ -17,9 +17,11 @@ import { CROWD, activityName, backers, belongings, crowds, letsIn, placeInCrowd,
 import { lunchTables, practice, seat, sunday, tableLife, usualTables } from './offscreen';
 import { MOVES, type Mod, type Place, type SceneTemplate } from './types';
 import { shortName } from './names';
-import { chemistry, chemistryTable, inCommon } from './chemistry';
+import { chemistryTable } from './chemistry';
 import { knowOldFriends, newDiscovery, profile, skillNote, spendDay, type Discovery } from './knowing';
 import { helpScene, helpers, tryoutScene, tryouts } from './actions';
+import { summarize } from './summary';
+import { personLine, talkScene, type PersonLine } from './talk';
 
 /** What kind of line the game is saying, so each front end can show it its own way. */
 export type SayKind = 'day' | 'place' | 'title' | 'text' | 'roll' | 'learned' | 'note' | 'week' | 'ladder' | 'news';
@@ -32,6 +34,10 @@ export interface Choice {
   cost?: number;
   /** Chances in 36ths, the total modifier, and every printed reason. */
   odds?: { hit: number; mixed: number; miss: number; mod: number; mods: Mod[] };
+  /** What each result does, in a few words (only `hit` when there's no roll). */
+  effects?: { hit: string; mixed?: string; miss?: string };
+  /** The people this choice puts you with, each on their own line. */
+  people?: PersonLine[];
 }
 
 /** How the game talks to whoever is playing: a person at a terminal, in a browser, or a bot. */
@@ -56,7 +62,7 @@ export interface Game {
 }
 
 /** The chance the storyteller deals a scene, by place (otherwise it's a quiet moment). */
-const SCENE_CHANCE: Record<Place, number> = { hallway: 0.6, class: 0.5, lunch: 0.85, practice: 0.6, evening: 0.5 };
+const SCENE_CHANCE: Record<Place, number> = { hallway: 0.35, class: 0.35, lunch: 0.45, practice: 0.35, evening: 0.5 };
 /** A scene isn't dealt again for this many days. */
 const SCENE_REST_DAYS = 6;
 
@@ -121,9 +127,9 @@ function names(g: Game, ids: number[]): string {
 }
 
 /**
- * Describe a group by what you'd notice walking up to it: who they are, how they dress, what they have in
- * common, how high up they are, whether they're a tight crowd, whether anyone looks open to you, and who you
- * already know there.
+ * A group's header, by what you'd notice walking up to it: whose crowd it is, how many and how they dress,
+ * what they have in common, how high up they are, and whether they're a tight crowd. Each person's own line
+ * says the rest.
  */
 function describe(g: Game, ids: number[]): string {
   const w = g.w;
@@ -143,19 +149,7 @@ function describe(g: Game, ids: number[]): string {
   const status = all.length && better < 3 ? 'one of the most popular crowds' : all.length && better >= (2 * all.length) / 3 ? 'low-key, nobody you’ve heard of' : '';
   const pairs = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => [a, b] as const));
   const tight = pairs.length > 0 && pairs.every(([a, b]) => bond(w, a, b) >= LEVEL.friends);
-  // Body language: an outgoing, warm kid looks up and makes room; an edgy, status-hungry one sizes you up.
-  const opener = ids.find((id) => w.people[id].personality.E === 1 && w.people[id].personality.A === 1);
-  const closer = ids.find((id) => w.people[id].personality.A === -1 && w.people[id].personality.statusDrive === 2);
-  const known = ids.filter((id) => bond(w, g.you, id) >= LEVEL.acquaintances);
-  const oldSchool = ids.filter((id) => w.people[id].feeder === w.people[g.you].feeder).length;
-  return [
-    crowd,
-    `${ids.length} ${look && look !== 'plain' ? `${look} ` : ''}${who}${act ? ` from ${act}` : ''}`,
-    status,
-    tight ? 'a tight crowd: all friends with each other' : '',
-    opener !== undefined ? `${first(g, opener)} looks up and smiles` : closer !== undefined ? `${first(g, closer)} sizes you up` : '',
-    known.length ? `you know ${known.map((id) => tagged(g, id)).join(', ')}` : oldSchool ? `${oldSchool} from your old school` : 'all strangers',
-  ]
+  return [crowd, `${ids.length} ${look && look !== 'plain' ? `${look} ` : ''}${who}${act ? ` from ${activityName(act)}` : ''}`, status, tight ? 'all friends with each other' : '']
     .filter(Boolean)
     .join(' · ');
 }
@@ -204,6 +198,11 @@ export async function playScene(g: Game, run: SceneRun, p: Player) {
         move: MOVES[o.move].name,
         cost: o.cost,
         odds: odds ? { ...odds.chances, mod: odds.mod, mods: odds.mods } : undefined,
+        effects: {
+          hit: summarize(o.hit.fx, run.ctx),
+          mixed: odds && o.mixed ? summarize(o.mixed.fx, run.ctx) : undefined,
+          miss: odds && o.miss ? summarize(o.miss.fx, run.ctx) : undefined,
+        },
       };
     });
     const i = await p.choose('What do you do?', choices);
@@ -216,15 +215,18 @@ export async function playScene(g: Game, run: SceneRun, p: Player) {
   }
 }
 
-/** A quiet moment: time with someone here, closer if you click (and nowhere if you really don't). */
-function quiet(g: Game, present: number[], p: Player) {
+/** The people here, each on their own line: the ones you know best first. */
+function lines(g: Game, ids: number[]): PersonLine[] {
+  return [...ids].sort((a, b) => bond(g.w, g.you, b) - bond(g.w, g.you, a) || place(g, a) - place(g, b)).map((id) => personLine(g.w, g.found, g.you, id));
+}
+
+/** Choose who to talk to here, then how (talk.ts). */
+async function talk(g: Game, place: Place, present: number[], p: Player) {
   if (!present.length) return;
-  const o = g.rng.pick(present);
-  const chem = chemistry(g.w, g.you, o);
-  const shared = inCommon(g.w, g.you, o);
-  const what = shared && g.rng.chance(0.6) ? shared : g.rng.pick(['the math test', 'a video everyone’s watching', 'the cafeteria pizza', 'weekend plans', 'nothing much', 'a teacher’s weird tie']);
-  p.say(`You and ${first(g, o)} talk about ${what}.${chem <= -1 ? ' It doesn’t really go anywhere.' : ''}`, 'text');
-  if (chem >= 0) applyEffects(g.w, { ...noEffects(), bond: [{ a: g.you, b: o, d: 1 }] }, g.you, [g.you, o]);
+  const people = lines(g, present);
+  const i = await p.choose('Who do you talk to?', [...people.map((pl) => ({ label: pl.name, people: [pl] })), { label: 'Nobody: keep to yourself' }]);
+  if (i >= people.length) return;
+  await playScene(g, startScene(talkScene(g.w, g.you, people[i].id), { w: g.w, you: g.you, place, present })!, p);
 }
 
 /** Spend the day with these people: you find out a little more about each of them. */
@@ -237,7 +239,7 @@ async function slot(g: Game, place: Place, present: number[], p: Player) {
   getToKnow(g, present, p);
   const run = deal(g, place, present);
   if (run) await playScene(g, run, p);
-  else quiet(g, present, p);
+  else await talk(g, place, present, p);
 }
 
 /** One school day for the player, with the rest of the school living its own. */
@@ -257,7 +259,7 @@ export async function playDay(g: Game, p: Player) {
     // Before school: groups by the lockers.
     const groups = seat(w, 50, 4, [g.you]).filter((t) => t.length >= 2);
     const near = g.rng.shuffle(groups).sort((a, b) => score(g, b) - score(g, a)).slice(0, 3);
-    const h = await p.choose('Before school, by the lockers:', plain([...near.map((t) => `Hang out with ${describe(g, t)}`), 'Keep to yourself']));
+    const h = await p.choose('Before school, by the lockers. Who do you hang out with?', [...near.map((t) => ({ label: describe(g, t), people: lines(g, t) })), { label: 'Keep to yourself' }]);
     await slot(g, 'hallway', near[h] ?? [], p);
     // A class: whoever's in your section.
     const period = g.rng.int(w.sections.length);
@@ -279,7 +281,7 @@ export async function playDay(g: Game, p: Player) {
     // Starting your own crowd (crowd rule 7): when at least two friends would come with you.
     const followers = backers(w, c, g.you);
     const found = followers.length >= CROWD.splitBackers ? `Start your own table with ${followers.map((f) => first(g, f)).join(', ')} (their crowds’ leaders will take it badly)` : null;
-    const t = await p.choose('Lunch. Where do you sit?', plain([...open.map((tb) => `With ${describe(g, tb)}`), ...(found ? [found] : []), 'Alone']));
+    const t = await p.choose('Lunch. Where do you sit?', [...open.map((tb) => ({ label: describe(g, tb), people: lines(g, tb) })), ...(found ? [{ label: found }] : []), { label: 'Alone' }]);
     let table = open[t] ?? [];
     if (found && t === open.length) {
       // Everyone moves to the new table today: take them out of wherever they were sitting.
