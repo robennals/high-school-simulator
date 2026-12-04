@@ -126,7 +126,7 @@ Getting there took several fixes, each a rule a player can understand:
 - **Crowds sit where their leader sits.**
 - **A takeover needs the group behind you,** and leaders don't fight their
   own crowd.
-- **Splits need a faction** that isn't close to the leader.
+- **Starting a crowd needs friends** who aren't close to their own leader.
 - **Team friendships make crowds fluid,** and the table habit sets how
   fluid: at 4.5 only 24–39% of crowd-mates stayed together; at 6 it's 81–91%.
 - **Your main crowd pulls harder than the others** (habit 6 against 3), and 2
