@@ -4,23 +4,27 @@
 [scenes on a moving board](scenes.md); uses the
 [pecking order](status-hierarchy.md).
 
-**Summary.** Students belong to groups: their **lunch crowd** (who they
-usually sit with) and their **team or club** (their after-school activity).
-Many belong to both, more strongly to one than the other. Each group has a
-leader and a pecking order, backs its own against outsiders, and lends its
-reputation to its members. Leaders keep power by deciding who's in and what
-the group does; they lose it to a coalition that beats them in front of the
-group, to a merge with a stronger crowd, or to a faction that splits off. The
-other students follow the same rules off-screen.
+**Summary.** Students belong to groups: **lunch crowds** and a **team or
+club**. Each crowd has a core of regulars and **floaters** who sit with it
+some days; many students are core in one crowd and float in another, and
+which table they pick depends on who's there and where there's a chair. Each
+group has a leader and a pecking order, backs its own against outsiders, and
+lends its reputation to its members. Leaders keep power by deciding who's in
+and expecting loyalty; they lose it to a coalition that beats them in front of
+the group, to a merge, or to members who leave — sometimes to start a new
+crowd with friends from several cliques. That makes a real strategic choice:
+invest in your core crowd, or build friendships across crowds that may pay
+off later.
 
 ## The rules
 
-1. **Your groups.** Your **crowd** is the people you usually sit with at
-   lunch (the table you sat at most in the last 5 school days, if at least 3
-   people usually sit there). A crowd is its people, not its table: if it
-   moves, it's the same crowd. Your **team** is everyone in your activity.
-2. **How strongly you belong:** **core** if 2+ of your Friends are in the
-   group, **regular** if 2+ people in it like you (Friendly or closer),
+1. **Your crowds.** A crowd's **core** is the people whose usual table it is
+   (the one they sat at most in the last 10 school days, if at least 3 people
+   share it). You're also part of any other crowd you sat with on at least 2
+   of those days. A crowd is its people, not its table: if it moves, it's the
+   same crowd. Your **team** is everyone in your activity.
+2. **How strongly you belong** to each group: **core** if 2+ of your Friends
+   are in it, **regular** if 2+ people in it like you (Friendly or closer),
    otherwise **on the edge**.
 3. **Leaders.** A group's leader is the member it gave way to most when it
    formed. They stay leader until someone **beats them in a contest in front
@@ -28,18 +32,38 @@ other students follow the same rules off-screen.
    much**, or they leave. If two crowds merge, the leader the merged crowd
    gives way to more keeps it.
 4. **The leader decides who sits there.** If a crowd's leader dislikes you
-   (Cool or worse), there's no room for you. Members always have a seat.
+   (Cool or worse), there's no room for you — unless it's one of your crowds.
 5. **Groups stick together.** In a contest, a watcher's Friends come first;
-   then anyone who shares a group (crowd or team) with one side and not the
-   other backs them; otherwise it's who they like and give way to more.
+   then anyone who shares a group (any crowd, or a team) with one side and not
+   the other backs them; otherwise it's who they like and give way to more.
 6. **Your group's reputation rubs off on you.** Each Sunday, an outsider's
    Deference to you moves 1 toward their Deference to the leader of your
    strongest group.
-7. **Splitting off.** If at least 2 crowd-mates are your Friends and not even
-   Friendly with the leader, you can take them to another table. That's a new
-   crowd, which you lead; the old leader's Bond with each of you −2.
+7. **Starting your own crowd.** If at least 2 of your Friends — from any
+   crowds — aren't even Friendly with their own crowd's leader (or have no
+   crowd), you can start a table with them. It's a new crowd, which you lead;
+   each of their old leaders (and yours) likes the one who left 2 less.
+8. **Loyalty.** From week 2, each Sunday: if you sat with your main crowd
+   fewer than 3 of the 5 school days, its leader likes you 1 less.
 
 Numbers are in `CROWD` (`src/scenes/crowds.ts`).
+
+## The trade-off: loyalty or new friends
+
+Every lunch you choose a table, and the rules make that a real strategic
+choice:
+
+- **Investing in your core crowd** keeps its leader on your side (rule 8),
+  keeps your Friendships there from fading, earns you its backing in
+  contests (rule 5), and is the only way to rise inside it — eventually to
+  take it over (rule 3).
+- **Sitting with other crowds** builds friendships elsewhere. They cost you
+  loyalty now, but each one is someone who backs you in contests, and
+  enough of them, from crowds where they're not close to the leader, let you
+  start a crowd of your own (rule 7) — often from several cliques at once.
+- **The middle path** — a main crowd most days and another some days — is
+  what about a third of students do, and the rules let it work: being part
+  of two crowds means two groups that back you.
 
 ## Why these rules
 
@@ -84,15 +108,15 @@ Off-screen (`src/scenes/offscreen.ts`, numbers in `OFFSCREEN`):
 
 | Measure | Result |
 | --- | --- |
-| Crowds | 26–27, sizes 5–11 (most 7–9) |
-| Students in a crowd / in a crowd and a team | 100% / 41–45% |
-| Crowd strength | mostly core (155–195 of 200) |
-| Team strength (team members) | core 43–55, regular 26–39 |
-| Leaders still leading the next week | 94–97% |
-| Week-4 crowd leaders still leading at the end | 21 of 26–28 |
-| Takeovers (crowds and teams) / splits in the semester | 9–12 / 0–3 |
-| Week-4 crowd-mates still crowd-mates at the end | 81–91% |
-| Friends per student | 4.9–5.2 |
+| Crowds | 23–27, sizes 3–11 (most 7–9) |
+| Students who sit with 2+ crowds | 28% / 37% / 34% |
+| Students in two kinds of group (a crowd and a team, or two crowds) | 56–62% |
+| Leaders still leading the next week | 95–96% |
+| Week-4 crowd leaders still leading at the end | 16/28, 21/27, 21/27 |
+| New crowds started / from several cliques | 4 / 2, 4 / 3, 2 / 1 |
+| Takeovers (crowds and teams) | 9 / 12 / 13 |
+| Week-4 crowd-mates still crowd-mates at the end | 80% / 85% / 88% |
+| Friends per student | 4.8–4.9 |
 
 Getting there took several fixes, each a rule a player can understand:
 
@@ -105,6 +129,9 @@ Getting there took several fixes, each a rule a player can understand:
 - **Splits need a faction** that isn't close to the leader.
 - **Team friendships make crowds fluid,** and the table habit sets how
   fluid: at 4.5 only 24–39% of crowd-mates stayed together; at 6 it's 81–91%.
+- **Your main crowd pulls harder than the others** (habit 6 against 3), and 2
+  days in 10 makes you part of another crowd. Equal pulls made 51–65% float
+  and crowds dissolve; 3 days in 10 left only 2–9% floating.
 
 **Known gaps:**
 
@@ -120,7 +147,10 @@ Getting there took several fixes, each a rule a player can understand:
 - The status line lists your groups with how strongly you belong and your
   place: "Riya's crowd (core, outranking 2 of 7) + boys soccer (on the
   edge)".
-- Each Sunday, **crowd news**: takeovers, merges and splits.
+- Each Sunday, **crowd news** (takeovers, merges, new crowds), and a note if
+  your main crowd's leader noticed you drifting.
+- At lunch, **Start your own table with …** appears when at least 2 friends
+  would come; the map lists who would.
 - At lunch, tables are named by crowd ("Ethan's crowd", "your crowd"); a
   crowd whose leader is cool to you shows "no room for you". You can always
   pull up a chair otherwise.

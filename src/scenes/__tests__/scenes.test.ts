@@ -4,7 +4,7 @@ import { Rng } from '../../sim/rng';
 import { SCENES } from '../data';
 import { available, fill, oddsOf, startScene, step, type SceneRun } from '../engine';
 import { chances } from '../roll';
-import { backers, belongings, contestWon, crowdPull, crowds, letsIn, recordLunch, side, splitOff, strengthIn, usualTables } from '../crowds';
+import { backers, belongings, contestWon, crowdPull, crowds, letsIn, loyalty, recordLunch, side, splitOff, strengthIn, usualTables, weekWith } from '../crowds';
 import { newGame, playDay } from '../game';
 import type { Place, SceneTemplate } from '../types';
 
@@ -223,5 +223,36 @@ describe('crowds', () => {
     w.people[0].activity = null;
     const c = crowds(w);
     expect(side(w, c, 9, 5, 0)).toBe(1); // 9 and 5 are in band together; 0 isn't
+  });
+
+  it('lets you start a crowd with friends from other crowds who aren’t close to their own leader', () => {
+    const w = school();
+    for (const p of [0, 2, 3, 4]) w.deference[p * w.n + 1] = 4; // 1 leads table 2
+    for (const p of [5, 7]) w.deference[p * w.n + 6] = 4; // 6 leads table 3
+    like(w, 0, 3, 8); // a friend in your crowd
+    like(w, 0, 5, 8); // a friend in another crowd
+    like(w, 5, 6, 5); // ...who is close to their leader: stays
+    expect(backers(w, crowds(w), 0)).toEqual([3]);
+    like(w, 5, 6, 1);
+    expect(backers(w, crowds(w), 0)).toEqual([3, 5]);
+    expect(splitOff(w, 0, [3, 5], 6)).toBe(true);
+    const c = crowds(w);
+    expect(c.members.get(c.of[0])).toEqual([0, 3, 5]);
+    expect(bond(w, 6, 5)).toBe(-1); // 5's old leader takes it badly
+  });
+
+  it('makes a leader like you less when you drift from your main crowd', () => {
+    const w = school();
+    for (const p of [0, 2, 3, 4]) w.deference[p * w.n + 1] = 4;
+    crowds(w);
+    // This week 0 sat with crowd 3 on three days: still crowd 2 by the last 10, but away.
+    usualTables(w)[0] = 3;
+    for (let d = 0; d < 3; d++) recordLunch(w);
+    expect(crowds(w).of[0]).toBe(2);
+    expect(weekWith(w, 0, 2)).toBe(2);
+    w.day = 13; // week 2
+    loyalty(w);
+    expect(bond(w, 1, 0)).toBe(-1);
+    expect(bond(w, 1, 2)).toBe(0); // 2 was there all week
   });
 });

@@ -11,7 +11,7 @@ import { applyEffects, bond, createWorld, friendsOf, isFriend, noEffects, outran
 import { Rng } from '../sim/rng';
 import { SCENES } from './data';
 import { available, fill, oddsOf, startScene, step, type SceneRun } from './engine';
-import { activityName, belongings, crowds, letsIn, placeInCrowd, recordLunch, takeNews } from './crowds';
+import { CROWD, activityName, backers, belongings, crowds, letsIn, placeInCrowd, recordLunch, splitOff, takeNews, weekWith } from './crowds';
 import { lunchTables, practice, seat, sunday, tableLife, usualTables } from './offscreen';
 import { MOVES, type Place, type SceneTemplate } from './types';
 
@@ -209,9 +209,20 @@ export async function playDay(g: Game, p: Player) {
     // You can always pull up a chair, unless a crowd's leader keeps you out.
     const open = shown.filter((tb) => letsIn(w, c, tableNo(tb), g.you));
     for (const tb of shown.filter((x) => !open.includes(x))) p.say(`  (${crowdName(g, tb)} has no room for you: ${first(g, c.leader.get(tableNo(tb))!)} is cool to you.)`);
-    const t = await p.choose('\nLunch. Where do you sit?', [...open.map((tb) => `With ${describe(g, tb)}`), 'Alone']);
-    const table = open[t] ?? [];
-    usualTables(w)[g.you] = table.length ? tableNo(table) : -1;
+    // Starting your own crowd (crowd rule 7): when at least two friends would come with you.
+    const followers = backers(w, c, g.you);
+    const found = followers.length >= CROWD.splitBackers ? `Start your own table with ${followers.map((f) => first(g, f)).join(', ')} (their crowds’ leaders will take it badly)` : null;
+    const t = await p.choose('\nLunch. Where do you sit?', [...open.map((tb) => `With ${describe(g, tb)}`), ...(found ? [found] : []), 'Alone']);
+    let table = open[t] ?? [];
+    if (found && t === open.length) {
+      // Everyone moves to the new table today: take them out of wherever they were sitting.
+      for (const tb of tables) for (const f of followers) if (tb.includes(f)) tb.splice(tb.indexOf(f), 1);
+      splitOff(w, g.you, followers, lunchTables(w));
+      table = [...followers];
+      tables.push(table);
+      p.say(`  You take an empty table by the windows. ${followers.map((f) => first(g, f)).join(' and ')} bring their trays over. It’s yours now.`);
+    }
+    usualTables(w)[g.you] = table.length ? usualTables(w)[table[0]] : -1;
     for (const tb of tables) tableLife(w, tb === table ? [...tb, g.you] : tb, g.you);
     recordLunch(w);
     await slot(g, 'lunch', table, p);
@@ -251,7 +262,12 @@ export async function playDay(g: Game, p: Player) {
   }
   recomputeStanding(w);
   if (dow === 6) {
+    // Loyalty (crowd rule 8): say so if your main crowd's leader noticed you drifting.
+    const before = crowds(w);
+    const lead = before.leader.get(before.of[g.you]);
+    const away = w.day >= 7 && lead !== undefined && lead !== g.you && weekWith(w, g.you, before.of[g.you]) < CROWD.loyalDays;
     sunday(w, [g.you]);
+    if (away) p.say(`\n${first(g, lead!)} noticed you weren’t at the table much this week (${first(g, lead!)}’s Bond with you −1).`);
     const crowdNews = takeNews(w);
     p.say(`\n━━ End of week ${Math.floor(w.day / 7) + 1} ━━\n${ladder(g)}${crowdNews.length ? `\nCrowd news:\n${crowdNews.map((l) => `  • ${l}`).join('\n')}` : ''}`);
   }
@@ -289,8 +305,8 @@ export function board(g: Game): string {
   const c = crowds(w);
   const inCrowd = placeInCrowd(w, c, g.you);
   const groups = belongings(w, g.you).map((b) => {
-    const name = b.kind === 'team' ? activityName(String(b.key)) : b.leader === g.you ? 'your own crowd' : `${first(g, b.leader)}’s crowd`;
-    const where = b.kind === 'crowd' && inCrowd && b.leader !== g.you ? `, outranking ${inCrowd.outrank} of ${inCrowd.of}` : b.kind === 'team' && b.leader === g.you ? ', you lead it' : '';
+    const name = b.kind === 'team' ? activityName(String(b.key)) : b.leader === g.you ? 'your own crowd' : `${first(g, b.leader)}’s crowd${b.main ? '' : ' some days'}`;
+    const where = b.main && inCrowd && b.leader !== g.you ? `, outranking ${inCrowd.outrank} of ${inCrowd.of}` : b.kind === 'team' && b.leader === g.you ? ', you lead it' : '';
     return `${name} (${b.strength === 'edge' ? 'on the edge' : b.strength}${where})`;
   });
   const crowd = groups.length ? groups.join(' + ') : 'no group yet';

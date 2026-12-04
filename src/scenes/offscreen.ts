@@ -8,7 +8,7 @@ import { newStory } from '../cards/convo';
 import { SHOWS, applyEffects, bond, deference, isFriend, noEffects, together, outranks } from '../cards/world';
 import type { World } from '../cards/types';
 import { recomputeStanding, weekly } from '../cards/school';
-import { contestWon, crowdPull, crowds, letsIn, offscreenSplits, side, teams, usualTables } from './crowds';
+import { contestWon, crowdPull, crowds, crowdsOf, letsIn, loyalty, offscreenSplits, side, teams, usualTables } from './crowds';
 
 export { usualTables };
 
@@ -25,6 +25,8 @@ export const OFFSCREEN = {
   /** ...and it lands on (their best ability) in 6; watchers who value that quality respect them 1 more. */
   /** A status-hungry student challenges a rival at the table: chance per day per point of drive (+1 if edgy). */
   challengePerDrive: 1 / 30,
+  /** How strongly people go to another crowd they sit with some days. */
+  otherCrowdTable: 3,
   /** How strongly people want to sit where their crowd's leader is sitting. */
   followLeader: 3,
   /** Taking on your own crowd's leader is rarer: this share of the usual chance, and only for the very status-hungry. */
@@ -45,6 +47,7 @@ export function seat(w: World, spots: number, cap: number, skip: number[] = [], 
   const c = crowds(w);
   for (const id of w.rng.shuffle([...Array(w.n).keys()].filter((p) => !skip.includes(p)))) {
     const me = w.people[id];
+    const mine = crowdsOf(c, id);
     let scores = tables.map((t) => {
       if (t.length >= cap) return -Infinity;
       // Eating alone: fine for the reserved, a last resort for the outgoing.
@@ -55,22 +58,22 @@ export function seat(w: World, spots: number, cap: number, skip: number[] = [], 
         const b = bond(w, id, o);
         s += (b > 0 ? (b * b) / 8 : b / 2) + (w.people[o].gender === me.gender ? 1.2 : 0);
         // ...and a crowd sits where its leader sits.
-        if (c.of[id] >= 0 && o === c.leader.get(c.of[id])) s += OFFSCREEN.followLeader;
+        if (mine.some((t) => o === c.leader.get(t))) s += OFFSCREEN.followLeader;
       }
       return s / Math.sqrt(t.length) - 0.05 * t.length;
     });
     // A crowd's leader can keep you out (crowd rule 3).
     scores = scores.map((sc, i) => (letsIn(w, c, i, id) ? sc : -Infinity));
+    // Home: every one of your crowds' tables that has room (or yesterday's table, if you have no crowd).
+    // Which one you pick depends on who's there and where there's a chair.
+    const homes = (mine.length ? mine : habit && habit[id] >= 0 ? [habit[id]] : []).filter((t) => tables[t].length < cap);
     // Only one empty table counts as somewhere new (otherwise empty tables outvote every group)...
-    // Your usual table is your crowd's table, or yesterday's if you have no crowd.
-    const home = c.of[id] >= 0 ? c.of[id] : habit ? habit[id] : -1;
-    const usual = habit && home >= 0 && tables[home].length < cap ? home : -1;
     const firstEmpty = tables.findIndex((t) => !t.length);
-    scores = scores.map((s, i) => (!tables[i].length && i !== firstEmpty && i !== usual ? -Infinity : s));
+    scores = scores.map((s, i) => (!tables[i].length && i !== firstEmpty && !homes.includes(i) ? -Infinity : s));
     const withFriend = tables.map((t) => t.length < cap && t.some((o) => isFriend(w, id, o)));
-    if (withFriend.some(Boolean)) scores = scores.map((s, i) => (withFriend[i] || i === usual ? s : -Infinity));
-    // ...and habit: your usual table, if it has room.
-    if (usual >= 0) scores[usual] = Math.max(scores[usual], 0) + OFFSCREEN.usualTable;
+    if (withFriend.some(Boolean)) scores = scores.map((s, i) => (withFriend[i] || homes.includes(i) ? s : -Infinity));
+    // ...and habit pulls you home: hardest to your main crowd's table.
+    for (const t of homes) scores[t] = Math.max(scores[t], 0) + (t === homes[0] ? OFFSCREEN.usualTable : OFFSCREEN.otherCrowdTable);
     const max = Math.max(...scores);
     const i = w.rng.weighted(scores.map((s) => (Number.isFinite(s) ? Math.exp((s - max) / 0.5) : 0)));
     tables[i].push(id);
@@ -197,6 +200,7 @@ export function practice(w: World, player = -1): number[] {
 export function sunday(w: World, skip: number[] = []) {
   weekly(w);
   crowdPull(w);
+  loyalty(w);
   offscreenSplits(w, lunchTables(w), skip);
   recomputeStanding(w);
 }

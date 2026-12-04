@@ -9,8 +9,10 @@ import type { World } from '../cards/types';
 import { applyEffects, bond, deference, isFriend, noEffects } from '../cards/world';
 
 export const CROWD = {
-  /** Rule 1: your crowd is the table you sat at most over this many school days... */
-  days: 5,
+  /** Rule 1: a crowd's core is the people whose usual table it is: the one they sat at most over this many school days... */
+  days: 10,
+  /** ...and you're also part of any other crowd you sat with on at least this many of those days. */
+  alsoDays: 2,
   /** ...if at least this many people usually sit there. */
   minSize: 3,
   /** Rule 3: a leader this Cool to you (Bond this or lower) keeps you out. */
@@ -19,6 +21,10 @@ export const CROWD = {
   splitBackers: 2,
   /** ...and the leader's Bond with each of you drops by this much. */
   splitBond: -2,
+  /** Rule 8: sit with your main crowd fewer than this many days of the week, and its leader's Bond with you... */
+  loyalDays: 3,
+  /** ...changes by this much. */
+  driftBond: -1,
   /** Off-screen: an eligible status-hungry student splits off on a Sunday with this chance per point of drive. */
   splitChancePerDrive: 0.05,
 } as const;
@@ -65,10 +71,25 @@ export function takeNews(w: World): string[] {
 // ---------------------------------------------------------------- the crowds
 
 export interface Crowds {
-  /** Each person's crowd (a table number), or −1. */
+  /** Each person's main crowd (a table number): the one whose core they're in, or −1. */
   of: Int16Array;
+  /** Each crowd's core: the people whose usual table it is. */
   members: Map<number, number[]>;
   leader: Map<number, number>;
+  /** Other crowds each person sits with some days (rule 1). */
+  also: Map<number, number[]>;
+  /** Each crowd's floaters: people from other crowds who sit with it some days. */
+  around: Map<number, number[]>;
+}
+
+/** All the crowds someone is part of: their main crowd first, then any they sit with some days. */
+export function crowdsOf(c: Crowds, id: number): number[] {
+  return c.of[id] >= 0 ? [c.of[id], ...(c.also.get(id) ?? [])] : (c.also.get(id) ?? []);
+}
+
+/** Everyone in a crowd: its core and its floaters. */
+export function everyoneIn(c: Crowds, table: number): number[] {
+  return [...(c.members.get(table) ?? []), ...(c.around.get(table) ?? [])];
 }
 
 const cache = new WeakMap<World, Crowds>();
@@ -126,7 +147,19 @@ export function crowds(w: World): Crowds {
     held.add(lead);
     leader.set(t, lead);
   }
-  const c = { of, members, leader };
+  // Floaters: anyone who sat with another crowd on enough of these days is part of it too.
+  const also = new Map<number, number[]>();
+  const around = new Map<number, number[]>();
+  for (let id = 0; id < w.n; id++) {
+    const counts = new Map<number, number>();
+    for (const day of hist) if (day[id] >= 0 && day[id] !== of[id] && members.has(day[id])) counts.set(day[id], (counts.get(day[id]) ?? 0) + 1);
+    for (const [t, n] of counts)
+      if (n >= CROWD.alsoDays) {
+        also.set(id, [...(also.get(id) ?? []), t]);
+        around.set(t, [...(around.get(t) ?? []), id]);
+      }
+  }
+  const c = { of, members, leader, also, around };
   cache.set(w, c);
   return c;
 }
@@ -180,7 +213,7 @@ export function placeInCrowd(w: World, c: Crowds, id: number): { outrank: number
 /** Rule 3: whether a crowd's table has room for `joiner` (its leader isn't Cool to them). */
 export function letsIn(w: World, c: Crowds, table: number, joiner: number): boolean {
   const lead = c.leader.get(table);
-  return lead === undefined || c.of[joiner] === table || bond(w, lead, joiner) > CROWD.keepsOutAt;
+  return lead === undefined || crowdsOf(c, joiner).includes(table) || bond(w, lead, joiner) > CROWD.keepsOutAt;
 }
 
 /**
@@ -215,12 +248,42 @@ export function crowdPull(w: World) {
   applyEffects(w, fx, -1, []);
 }
 
-/** Rule 6: the crowd-mates who'd follow `id` if they split off: `id`'s Friends who aren't even Friendly with the leader. */
+/**
+ * Rule 7: who'd come with `id` to start a new crowd: `id`'s Friends from any crowd who aren't even Friendly
+ * with their own crowd's leader (or have no crowd), and don't lead a crowd themselves.
+ */
 export function backers(w: World, c: Crowds, id: number): number[] {
-  const t = c.of[id];
-  const lead = c.leader.get(t);
-  if (lead === undefined || lead === id) return [];
-  return c.members.get(t)!.filter((m) => m !== id && m !== lead && isFriend(w, m, id) && bond(w, m, lead) < LEVEL.friendly);
+  if (c.leader.get(c.of[id]) === id) return [];
+  const leaders = new Set(c.leader.values());
+  const out: number[] = [];
+  for (let m = 0; m < w.n; m++) {
+    if (m === id || leaders.has(m) || !isFriend(w, m, id)) continue;
+    const lead = c.leader.get(c.of[m]);
+    if (lead === undefined || bond(w, m, lead) < LEVEL.friendly) out.push(m);
+  }
+  return out;
+}
+
+/**
+ * Rule 8, each Sunday from week 2: loyalty. If you sat with your main crowd fewer than `loyalDays` of the
+ * last 5 school days, its leader likes you a little less.
+ */
+export function loyalty(w: World) {
+  // Crowds take the first week to form; loyalty starts counting after that.
+  if (w.day < 7) return;
+  const c = crowds(w);
+  const fx = noEffects();
+  for (let id = 0; id < w.n; id++) {
+    const lead = c.leader.get(c.of[id]);
+    if (lead === undefined || lead === id) continue;
+    if (weekWith(w, id, c.of[id]) < CROWD.loyalDays) fx.bond.push({ a: lead, b: id, d: CROWD.driftBond, reaction: true });
+  }
+  applyEffects(w, fx, -1, []);
+}
+
+/** How many of the last 5 school days `id` sat at `table`. */
+export function weekWith(w: World, id: number, table: number): number {
+  return (lunchHistory.get(w) ?? []).slice(-5).filter((day) => day[id] === table).length;
 }
 
 /** A table nobody usually sits at, for a new crowd. */
@@ -237,22 +300,24 @@ function freeTable(w: World, spots: number): number {
  */
 export function splitOff(w: World, id: number, who: number[], spots: number): boolean {
   const c = crowds(w);
-  const lead = c.leader.get(c.of[id]);
-  if (lead === undefined || who.length < CROWD.splitBackers) return false;
+  if (who.length < CROWD.splitBackers) return false;
   const t = freeTable(w, spots);
   if (t < 0) return false;
   const movers = [id, ...who];
+  // Each mover's old leader takes it badly.
+  const olds = movers.map((m) => c.leader.get(c.of[m]));
+  const fx = noEffects();
+  movers.forEach((m, i) => olds[i] !== undefined && olds[i] !== m && fx.bond.push({ a: olds[i]!, b: m, d: CROWD.splitBond }));
   for (const day of lunchHistory.get(w) ?? []) for (const m of movers) day[m] = t;
   for (const m of movers) usualTables(w)[m] = t;
-  const fx = noEffects();
-  for (const m of movers) fx.bond.push({ a: lead, b: m, d: CROWD.splitBond });
-  applyEffects(w, fx, id, [lead, ...movers]);
+  applyEffects(w, fx, id, movers);
   cache.delete(w);
-  // Whoever split off leads the new crowd.
+  // Whoever started it leads the new crowd.
   titlesOf(w).add(id);
-  report(w, `${nameOf(w, id)} split off from ${nameOf(w, lead)}’s crowd, taking ${who.map((m) => nameOf(w, m)).join(' and ')}.`);
-  cache.delete(w);
+  const from = new Set(movers.map((m) => c.of[m]).filter((x) => x >= 0));
+  report(w, `${nameOf(w, id)} started a new crowd with ${who.map((m) => nameOf(w, m)).join(' and ')}${from.size > 1 ? `, from ${from.size} different crowds` : ''}.`);
   w.tally.set('splits', (w.tally.get('splits') ?? 0) + 1);
+  if (from.size > 1) w.tally.set('mixedSplits', (w.tally.get('mixedSplits') ?? 0) + 1);
   return true;
 }
 
@@ -261,7 +326,7 @@ export function offscreenSplits(w: World, spots: number, skip: number[] = []) {
   for (let id = 0; id < w.n; id++) {
     // Crowds change after each split, so look them up fresh.
     const c = crowds(w);
-    if (skip.includes(id) || c.of[id] < 0) continue;
+    if (skip.includes(id)) continue;
     const drive = w.people[id].personality.statusDrive;
     const who = backers(w, c, id).filter((b) => !skip.includes(b));
     if (drive && who.length >= CROWD.splitBackers && w.rng.chance(drive * CROWD.splitChancePerDrive)) splitOff(w, id, who, spots);
@@ -315,17 +380,19 @@ export interface Belonging {
   members: number[];
   leader: number;
   strength: Strength;
+  /** For a crowd: whether it's your main crowd (you're in its core) or one you sit with some days. */
+  main?: boolean;
 }
 
 const RANK: Record<Strength, number> = { core: 2, regular: 1, edge: 0 };
 
-/** Every group `id` belongs to, strongest first (a crowd before a team when equally strong). */
+/** Every group `id` belongs to, strongest first (your main crowd, then other crowds, then a team, when equally strong). */
 export function belongings(w: World, id: number): Belonging[] {
   const out: Belonging[] = [];
   const c = crowds(w);
-  if (c.of[id] >= 0) {
-    const members = c.members.get(c.of[id])!;
-    out.push({ kind: 'crowd', key: c.of[id], members, leader: c.leader.get(c.of[id])!, strength: strengthIn(w, id, members) });
+  for (const t of crowdsOf(c, id)) {
+    const members = everyoneIn(c, t);
+    out.push({ kind: 'crowd', key: t, members, leader: c.leader.get(t)!, strength: strengthIn(w, id, members), main: t === c.of[id] });
   }
   const act = w.people[id].activity;
   const team = act ? teams(w).get(act) : undefined;
@@ -335,7 +402,8 @@ export function belongings(w: World, id: number): Belonging[] {
 
 /** Whether two people share a group: the same lunch crowd or the same team. */
 export function shareGroup(w: World, c: Crowds, a: number, b: number): boolean {
-  if (c.of[a] >= 0 && c.of[a] === c.of[b]) return true;
+  const bs = crowdsOf(c, b);
+  if (crowdsOf(c, a).some((t) => bs.includes(t))) return true;
   const act = w.people[a].activity;
   return !!act && act === w.people[b].activity;
 }

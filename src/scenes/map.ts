@@ -6,7 +6,7 @@
 import { LEVEL } from '../cards/rules';
 import { bond, friendsOf, outranks, respect } from '../cards/world';
 import { activityName, first, place, type Game } from './game';
-import { crowds, letsIn, strengthIn, teams } from './crowds';
+import { backers, crowds, crowdsOf, everyoneIn, letsIn, strengthIn, teams } from './crowds';
 import { MOVES } from './types';
 
 /** Someone respects you when their Respect for you is at least this (it starts at 2). */
@@ -41,9 +41,11 @@ export function schoolMap(g: Game): string {
   for (const [t, ids] of list) {
     const lead = c.leader.get(t)!;
     const members = [...ids].sort((a, b) => place(g, a) - place(g, b)).map((id) => `${id === lead ? '★' : ''}${id === g.you ? 'YOU' : first(g, id)} #${place(g, id)} (${w.rank[id]}, ${respectedBy(g, id)})${id !== g.you && toYou(g, id) ? ` ${toYou(g, id)}` : ''}`);
-    const name = t === c.of[g.you] ? `Your crowd (you: ${strengthIn(w, g.you, ids)})` : `${first(g, lead)}’s crowd`;
-    const shut = t !== c.of[g.you] && !letsIn(w, c, t, g.you) ? ' · no room for you' : '';
-    lines.push(`• ${name}${shut}: ${members.join(', ')}`);
+    const yours = crowdsOf(c, g.you).includes(t);
+    const name = t === c.of[g.you] ? `Your main crowd (you: ${strengthIn(w, g.you, everyoneIn(c, t))})` : yours ? `${first(g, lead)}’s crowd (you sit with them some days: ${strengthIn(w, g.you, everyoneIn(c, t))})` : `${first(g, lead)}’s crowd`;
+    const shut = !yours && !letsIn(w, c, t, g.you) ? ' · no room for you' : '';
+    const floaters = (c.around.get(t) ?? []).map((id) => (id === g.you ? 'YOU' : first(g, id)));
+    lines.push(`• ${name}${shut}: ${members.join(', ')}${floaters.length ? ` · also sits with them some days: ${floaters.join(', ')}` : ''}`);
   }
   const loners = [...c.of.keys()].filter((id) => id !== g.you && c.of[id] < 0).map((id) => first(g, id));
   if (loners.length) lines.push(`• No crowd: ${loners.join(', ')}`);
@@ -73,6 +75,7 @@ export function schoolMap(g: Game): string {
     `  You outrank: ${none(over)}`,
     `  Respect you: ${none(fans)}`,
     `  Dislike you: ${none(foes)}`,
+    `  Would start a new crowd with you (friends not close to their own crowd’s leader): ${none(backers(w, c, g.you).map((id) => first(g, id)))}`,
   );
   return lines.join('\n');
 }
