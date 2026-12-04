@@ -261,37 +261,29 @@ export const SCENES_A: SceneTemplate[] = [
         options: [
           {
             move: 'assert',
-            label: 'Say you thought it got boring',
+            label: 'Say it lost you in the middle',
             cost: 1,
             roll: [room('leader'), likes('leader')],
             hit: {
-              text: '“Honestly? It got boring after episode two.” A pause. Then {other} says, “Okay, the hospital one was so slow.” Half the table admits it. {leader} throws a fry at you. “Traitor.”',
+              text: '“Honestly? It lost me in the middle. The hospital episode dragged.” A pause. Then {other} says, “Okay, that one was so slow.” Half the table admits it. {leader} throws a fry at you. “Traitor.”',
               fx: [respect('watchers', 'you', 1), bond('you', 'leader', 1)],
             },
             mixed: {
-              text: '“I kind of got bored?” {leader} stares. “You clearly didn’t watch episode four.” You did. You argue until the bell, and a few people side with you. {leader} is short with you after.',
+              text: '“It kind of lost me in the middle?” {leader} stares. “You clearly didn’t watch episode four.” You did. You argue until the bell, and a few people side with you. {leader} is short with you after.',
               fx: [respect('watchers', 'you', 1), bond('you', 'leader', -1)],
             },
             miss: {
-              text: '“Honestly, it got boring.” “Okay, nobody asked the critic,” {leader} says. The table laughs. {other} goes back to the finale, turned a little away from you.',
+              text: '“It kind of lost me in the middle.” “Okay, nobody asked the critic,” {leader} says. The table laughs. {other} goes back to the finale, turned a little away from you.',
               fx: [win('leader', 'you'), energy(-1)],
             },
           },
           {
-            move: 'laughoff',
-            label: 'Joke that it was the best nap you had all month',
-            roll: [skill('humor')],
+            move: 'listen',
+            label: 'Ask {leader} what {leader.he} loved about it',
             hit: {
-              text: '“Love that show. Best nap I had all month.” {leader} gasps like you hit {leader.him}, and the whole table cracks up, {leader} included. “Okay, three was slow,” {leader.he} admits.',
-              fx: [bond('you', 'leader', 1), bond('you', 'other', 1)],
-            },
-            mixed: {
-              text: 'A couple of people laugh. {leader} says “wow, rude” and goes on about the finale. Nobody’s sure if you meant it.',
-              fx: [],
-            },
-            miss: {
-              text: 'Nobody laughs. “It’s not that kind of show,” {other} says, like you insulted {other.his} family.',
-              fx: [bond('you', 'other', -1), energy(-1)],
+              text: '{leader} lights up. Ten minutes on the finale twist, with hand gestures. Some of it actually sounds good. Then {leader.he} stops. “Wait, what did you think?”',
+              fx: [bond('you', 'leader', 1)],
+              next: 'yours',
             },
           },
           {
@@ -301,6 +293,36 @@ export const SCENES_A: SceneTemplate[] = [
               text: '“So good,” you say. {leader} points at you. “See? Taste.” The talk moves on to the finale, and you nod through that too.',
               fx: [bond('you', 'leader', 1)],
               next: 'noticed',
+            },
+          },
+        ],
+      },
+      yours: {
+        text: 'Everyone looks at you. {leader} actually wants to know.',
+        options: [
+          {
+            move: 'assert',
+            label: 'Say the finale was great, but the middle dragged for you',
+            roll: [likes('leader'), room('leader')],
+            hit: {
+              text: '“The finale was great. The middle lost me, though.” {leader} thinks about it. “…Okay, the hospital one was slow. But it pays off.” You end up arguing about the twist like old friends.',
+              fx: [bond('you', 'leader', 2), respect('watchers', 'you', 1)],
+            },
+            mixed: {
+              text: '“Great ending, slow middle.” {leader} shakes {leader.his} head. “Wrong, but okay.” {leader.He} lets it go, mostly.',
+              fx: [respect('leader', 'you', 1)],
+            },
+            miss: {
+              text: '“The middle kind of dragged.” {leader} sighs. “I just spent ten minutes explaining it.” The table moves on without you.',
+              fx: [bond('you', 'leader', -1)],
+            },
+          },
+          {
+            move: 'goalong',
+            label: 'Say you might need to rewatch it',
+            hit: {
+              text: '“Okay, I might need to rewatch it.” {leader} grins. “You will. Text me when you hit the hospital one.”',
+              fx: [bond('you', 'leader', 1)],
             },
           },
         ],

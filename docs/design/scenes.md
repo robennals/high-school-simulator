@@ -83,6 +83,24 @@ is the board you play on. Each school day at lunch:
 After 8 weeks with no player (seed 3): 3.2 Friends per student, 4% with none,
 60–72% of tablemates the same as yesterday, 2% of students put down.
 
+## What you can see
+
+- **Your place:** the lowest place among everyone tied with you, so
+  outranking nobody is #200. Each morning says what changed and why: who you
+  now outrank, who now outranks you, or that others climbed past.
+- **Groups, by what you'd notice walking up:** how many, boys or girls, a
+  shared look or activity, whether they're among the most popular, whether
+  they're a tight crowd, whether someone looks up and smiles (an outgoing,
+  warm kid) or sizes you up (an edgy, status-hungry one), and who you know.
+- **The School Map** (`m` at any choice): every lunch crowd with its leader
+  (the member the others give way to most), each person's place, how many
+  they outrank and how many respect them, and how they stand with you. Then
+  your friends, who outranks you, who you outrank, who respects you, and who
+  dislikes you.
+- **Every option names its move** ("[Listen] Ask what they loved about it")
+  and, if rolled, its odds with every reason. `?` explains the roll and the
+  moves.
+
 ## A day
 
 Before school, lunch, after school, and an evening choice. In each, you pick

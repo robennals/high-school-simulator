@@ -6,12 +6,12 @@
 import { CHALLENGE, ENERGY_MAX, ENERGY_WAKE, ENERGY_WAKE_PHONE, ENERGY_WAKE_RESTED, LEVEL } from '../cards/rules';
 import { recomputeStanding, weekly } from '../cards/school';
 import type { World } from '../cards/types';
-import { applyEffects, bond, createWorld, friendsOf, isFriend, noEffects, together } from '../cards/world';
+import { applyEffects, bond, createWorld, friendsOf, isFriend, noEffects, outranks, together } from '../cards/world';
 import { Rng } from '../sim/rng';
 import { SCENES } from './data';
 import { available, fill, oddsOf, startScene, step, type SceneRun } from './engine';
-import { seat, tableLife } from './offscreen';
-import type { Place, SceneTemplate } from './types';
+import { seat, tableLife, usualTables } from './offscreen';
+import { MOVES, type Place, type SceneTemplate } from './types';
 
 /** How the game talks to whoever is playing: a person at a terminal, or a bot. */
 export interface Player {
@@ -26,6 +26,8 @@ export interface Game {
   rng: Rng;
   /** Scene id → the last day it was dealt. */
   seen: Map<string, number>;
+  /** Yesterday's standings, to say what changed. */
+  last?: { over: Set<number>; under: Set<number>; place: number };
 }
 
 /** The chance the storyteller deals a scene, by place (otherwise it's a quiet moment). */
@@ -38,18 +40,61 @@ export function newGame(seed: number): Game {
   return { w, you: 0, rng: new Rng(seed * 7919 + 1), seen: new Map() };
 }
 
-const first = (g: Game, id: number) => g.w.people[id].name.split(' ')[0];
+/** A name to show: the first name, plus as much of the last name as it takes to tell them apart. */
+export function first(g: Game, id: number): string {
+  const [given, family] = g.w.people[id].name.split(' ');
+  const others = g.w.people.filter((q) => q.id !== id).map((q) => q.name.split(' '));
+  if (!others.some(([f]) => f === given)) return given;
+  if (!others.some(([f, l]) => f === given && l[0] === family[0])) return `${given} ${family[0]}.`;
+  return `${given} ${family}`;
+}
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-/** Describe a group by its people, friends first: "Maya (friend), Leo and 3 others". */
-function describe(g: Game, ids: number[]): string {
+/** How you feel about someone, as a tag: "Maya (friend)". */
+function tagged(g: Game, id: number): string {
+  const b = bond(g.w, g.you, id);
+  return `${first(g, id)}${b >= LEVEL.friends ? ' (friend)' : b >= LEVEL.friendly ? ' (friendly)' : b <= LEVEL.cool ? ' (cool to you)' : ''}`;
+}
+
+/** Names only, the people you know first: "Maya (friend), Leo and 3 more". */
+function names(g: Game, ids: number[]): string {
   const sorted = [...ids].sort((a, b) => bond(g.w, g.you, b) - bond(g.w, g.you, a));
-  const tag = (id: number) => {
-    const b = bond(g.w, g.you, id);
-    return `${first(g, id)}${b >= LEVEL.friends ? ' (friend)' : b >= LEVEL.friendly ? ' (friendly)' : b <= LEVEL.cool ? ' (cool to you)' : ''}`;
-  };
-  const shown = sorted.slice(0, 3).map(tag);
+  const shown = sorted.slice(0, 3).map((id) => tagged(g, id));
   return sorted.length > 3 ? `${shown.join(', ')} and ${sorted.length - 3} more` : shown.join(', ');
+}
+
+/**
+ * Describe a group by what you'd notice walking up to it: who they are, how they dress, what they have in
+ * common, how high up they are, whether they're a tight crowd, whether anyone looks open to you, and who you
+ * already know there.
+ */
+function describe(g: Game, ids: number[]): string {
+  const w = g.w;
+  const ppl = ids.map((id) => w.people[id]);
+  const girls = ppl.filter((q) => q.gender === 'girl').length;
+  const who = girls === ppl.length ? 'girls' : girls === 0 ? 'boys' : 'kids';
+  const looks = ppl.map((q) => q.look);
+  const look = looks.find((l) => looks.filter((x) => x === l).length * 2 > looks.length);
+  const acts = ppl.map((q) => q.activity).filter((a): a is string => !!a);
+  const act = acts.find((a) => acts.filter((x) => x === a).length * 2 > ppl.length);
+  const top = Math.max(...ids.map((id) => w.standing[id]));
+  const status = top >= 5 ? 'some of the most popular kids in school' : top <= 2 ? 'low-key, nobody you’ve heard of' : '';
+  const pairs = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => [a, b] as const));
+  const tight = pairs.length > 0 && pairs.every(([a, b]) => bond(w, a, b) >= LEVEL.friends);
+  // Body language: an outgoing, warm kid looks up and makes room; an edgy, status-hungry one sizes you up.
+  const opener = ids.find((id) => w.people[id].personality.E === 1 && w.people[id].personality.A === 1);
+  const closer = ids.find((id) => w.people[id].personality.A === -1 && w.people[id].personality.statusDrive === 2);
+  const known = ids.filter((id) => bond(w, g.you, id) >= LEVEL.acquaintances);
+  const oldSchool = ids.filter((id) => w.people[id].feeder === w.people[g.you].feeder).length;
+  return [
+    `${ids.length} ${look && look !== 'plain' ? `${look} ` : ''}${who}${act ? ` from ${act}` : ''}`,
+    status,
+    tight ? 'a tight crowd: all friends with each other' : '',
+    opener !== undefined ? `${first(g, opener)} looks up and smiles` : closer !== undefined ? `${first(g, closer)} sizes you up` : '',
+    known.length ? `you know ${known.map((id) => tagged(g, id)).join(', ')}` : oldSchool ? `${oldSchool} from your old school` : 'all strangers',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** Deal a scene that fits this place and these people, or null for a quiet moment. */
@@ -91,10 +136,13 @@ export async function playScene(g: Game, run: SceneRun, p: Player) {
     const opts = available(beat, run.ctx);
     const labels = opts.map((o) => {
       const odds = oddsOf(o, run.ctx);
-      const cost = o.cost ? ` (${o.cost}⚡)` : '';
-      if (!odds) return `${fill(o.label, run.ctx)}${cost}`;
-      const why = odds.mods.length ? `  ${odds.mods.map((m) => `${m.d > 0 ? '+' : ''}${m.d} ${m.why}`).join(', ')}` : '';
-      return `${fill(o.label, run.ctx)}${cost}  [works ${pct(odds.chances.hit)} · at a cost ${pct(odds.chances.mixed)} · fails ${pct(odds.chances.miss)}]${why}`;
+      const label = fill(o.label, run.ctx);
+      const tag = label.toLowerCase().startsWith(MOVES[o.move].name.toLowerCase()) ? '' : `[${MOVES[o.move].name}] `;
+      const head = `${tag}${label}${o.cost ? ` (${o.cost}⚡)` : ''}`;
+      if (!odds) return `${head}  — no roll`;
+      const sign = odds.mod >= 0 ? '+' : '−';
+      const why = odds.mods.length ? odds.mods.map((m) => `${m.d > 0 ? '+' : '−'}${Math.abs(m.d)} ${m.why}`).join(', ') : 'nothing helping or hurting';
+      return `${head}\n          roll 2d6 ${sign}${Math.abs(odds.mod)} (${why}): works ${pct(odds.chances.hit)} · at a cost ${pct(odds.chances.mixed)} · fails ${pct(odds.chances.miss)}`;
     });
     const i = await p.choose(`  What do you do? (⚡${g.w.people[g.you].energy})`, labels);
     const played = step(run, opts[i], g.rng);
@@ -133,7 +181,7 @@ export async function playDay(g: Game, p: Player) {
   }
   w.hangouts = [];
   if (dow < 5) {
-    p.say(`\n━━ ${DAYS[dow]}, week ${Math.floor(w.day / 7) + 1} ━━  ${board(g)}`);
+    p.say(`\n━━ ${DAYS[dow]}, week ${Math.floor(w.day / 7) + 1} ━━  ${board(g)}${changes(g)}`);
     // Before school: groups by the lockers.
     const groups = seat(w, 50, 4, [g.you]).filter((t) => t.length >= 2);
     const near = g.rng.shuffle(groups).sort((a, b) => score(g, b) - score(g, a)).slice(0, 3);
@@ -143,10 +191,10 @@ export async function playDay(g: Game, p: Player) {
     const period = g.rng.int(w.sections.length);
     const section = w.sections[period];
     const classmates = g.rng.shuffle([...Array(w.n).keys()].filter((q) => q !== g.you && section[q] === section[g.you])).slice(0, 4);
-    p.say(`\nClass, period ${period + 1}, next to ${describe(g, classmates)}.`);
+    p.say(`\nClass, period ${period + 1}, next to ${names(g, classmates)}.`);
     await slot(g, 'class', classmates, p);
     // Lunch: pick a table; everyone else's tables live their own lunch.
-    const tables = seat(w, Math.ceil(w.n / 7), 8, [g.you]);
+    const tables = seat(w, Math.ceil(w.n / 7), 8, [g.you], usualTables(w));
     const shown = [...tables].sort((a, b) => score(g, b) - score(g, a)).slice(0, 4).concat(g.rng.shuffle([...tables]).slice(0, 1));
     const unique = [...new Set(shown)];
     const t = await p.choose('\nLunch. Where do you sit?', [...unique.map((tb) => `With ${describe(g, tb)}`), 'Alone']);
@@ -196,13 +244,46 @@ function score(g: Game, ids: number[]): number {
   return ids.reduce((s, id) => s + (isFriend(g.w, g.you, id) ? 5 : 0) + bond(g.w, g.you, id) / 4, 0) + g.rng.next();
 }
 
+/** A place on the ladder: the lowest place among everyone tied with them (outranking nobody is last). */
+export function place(g: Game, id = g.you): number {
+  return [...g.w.rank].filter((r) => r >= g.w.rank[id]).length;
+}
+
 /** One line: where you stand. */
 export function board(g: Game): string {
   const w = g.w;
-  const place = 1 + [...w.rank].filter((r) => r > w.rank[g.you]).length;
-  const tied = [...w.rank].filter((r) => r === w.rank[g.you]).length > 1;
+  const tied = [...w.rank].filter((r) => r === w.rank[g.you]).length - 1;
   const friends = friendsOf(w, g.you).map((id) => first(g, id));
-  return `You: ${tied ? 'tied ' : ''}#${place} of ${w.n} (outrank ${w.rank[g.you]}) · ⚡${w.people[g.you].energy} · grades ${w.people[g.you].grades}/10 · friends: ${friends.length ? friends.join(', ') : 'none yet'}`;
+  return `You: #${place(g)} of ${w.n}${tied ? ` (tied with ${tied})` : ''}, outrank ${w.rank[g.you]} · ⚡${w.people[g.you].energy} · grades ${w.people[g.you].grades}/10 · friends: ${friends.length ? friends.join(', ') : 'none yet'}`;
+}
+
+/** Who you outrank, and who outranks you, face to face. */
+function standings(g: Game): { over: Set<number>; under: Set<number> } {
+  const over = new Set<number>();
+  const under = new Set<number>();
+  for (let o = 0; o < g.w.n; o++) {
+    if (outranks(g.w, g.you, o)) over.add(o);
+    if (outranks(g.w, o, g.you)) under.add(o);
+  }
+  return { over, under };
+}
+
+/** What changed since yesterday, and why your place moved. */
+function changes(g: Game): string {
+  const now = standings(g);
+  const was = g.last;
+  g.last = { ...now, place: place(g) };
+  if (!was) return '';
+  const added = (a: Set<number>, b: Set<number>) => [...a].filter((x) => !b.has(x)).map((x) => first(g, x));
+  const lines = [
+    added(now.over, was.over).length ? `you now outrank ${added(now.over, was.over).join(', ')}` : '',
+    added(was.over, now.over).length ? `you no longer outrank ${added(was.over, now.over).join(', ')}` : '',
+    added(now.under, was.under).length ? `${added(now.under, was.under).join(', ')} now outrank you` : '',
+    added(was.under, now.under).length ? `${added(was.under, now.under).join(', ')} no longer outrank you` : '',
+  ].filter(Boolean);
+  const moved = g.last.place - was.place;
+  if (moved && !lines.length) lines.push(moved > 0 ? 'others climbed past you' : 'people above you slipped');
+  return moved || lines.length ? `\n  Since yesterday: ${moved ? `${moved < 0 ? 'up' : 'down'} ${Math.abs(moved)} places · ` : ''}${lines.join('; ')}` : '';
 }
 
 /** The ladder: the top five, and the people just around you. */
@@ -210,7 +291,7 @@ export function ladder(g: Game): string {
   const w = g.w;
   const order = [...w.rank.keys()].sort((a, b) => w.rank[b] - w.rank[a]);
   const at = order.indexOf(g.you);
-  const line = (i: number) => `  #${i + 1} ${order[i] === g.you ? 'YOU' : w.people[order[i]].name} — outranks ${w.rank[order[i]]}`;
+  const line = (i: number) => `  #${place(g, order[i])} ${order[i] === g.you ? 'YOU' : w.people[order[i]].name} — outranks ${w.rank[order[i]]}`;
   const top = order.slice(0, 5).map((_, i) => line(i));
   const around = [at - 2, at - 1, at, at + 1, at + 2].filter((i) => i >= 5 && i < order.length).map(line);
   return [...top, ...(around.length ? ['  …', ...around] : [])].join('\n');

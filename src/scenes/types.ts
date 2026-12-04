@@ -114,5 +114,23 @@ export type Move =
   | 'goalong' // agree, laugh along, keep the peace
   | 'withdraw'; // say nothing, leave, let it go
 
+/** Each move's name and what it is, as the player sees them. */
+export const MOVES: Record<Move, { name: string; means: string }> = {
+  approach: { name: 'Approach', means: 'join a group or walk up to someone' },
+  help: { name: 'Help', means: 'offer something you’re good at' },
+  ask: { name: 'Ask', means: 'ask for help or a favor' },
+  assert: { name: 'Assert', means: 'claim a little status: tease, disagree, take charge' },
+  standup: { name: 'Stand up', means: 'take someone else’s side against a challenger' },
+  include: { name: 'Include', means: 'bring someone in' },
+  exclude: { name: 'Exclude', means: 'keep someone out' },
+  openup: { name: 'Open up', means: 'share something real about yourself' },
+  listen: { name: 'Listen', means: 'follow what they’re telling you, and ask more' },
+  invite: { name: 'Invite', means: 'ask someone to do something with you' },
+  gossip: { name: 'Gossip', means: 'pass on a story' },
+  laughoff: { name: 'Laugh it off', means: 'take a jab lightly, so it doesn’t land' },
+  goalong: { name: 'Go along', means: 'agree, laugh along, keep the peace' },
+  withdraw: { name: 'Hold back', means: 'say nothing, step away, let it go' },
+};
+
 /** Abilities rolls can use, re-exported for scene files. */
 export type { Ability };
