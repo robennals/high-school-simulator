@@ -79,6 +79,16 @@ Read in this order:
 11. [The card rules (spec, not built)](card-rules-spec.md) — the next
     version: one card game everyone plays by printed rules, with mutual Bond,
     Energy and Nerve, and your choices as cards.
+12. [The pecking order](status-hierarchy.md) — status as one-way Deference
+    won in challenges, rank as how many people you outrank (how you win),
+    and the School Map. Built in the headless card simulator.
+13. [Scenes on a moving board](scenes.md) — the direction being tried now:
+    written scenes cast from a living school, resolved by 2d6 with printed
+    reasons. How to write them: [scene-writing.md](scene-writing.md).
+14. [Crowds](crowds.md) — lunch crowds as real units: leaders, gatekeeping,
+    loyalty, reputation, takeovers and splits.
+15. [Getting to know people](knowing.md) — hidden chemistry, skills and
+    honesty that come into focus as you spend time with people.
 
 Also:
 

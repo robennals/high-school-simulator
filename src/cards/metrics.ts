@@ -34,6 +34,29 @@ export interface CardMetrics {
   aloneAtLunchPerDay: number;
   silencesPerDay: number;
   cardsPlayed: Record<string, number>;
+  /** The pecking order (docs/design/status-hierarchy.md). */
+  ladder: {
+    /** How many people the top student outranks, and the median student. */
+    top: number;
+    median: number;
+    /** The share of everyone else the top student outranks. */
+    topShare: number;
+    /** Correlation of rank with how many people are Friendly or closer with you, and with how many respect you (3+). */
+    rankVsLiked: number;
+    rankVsRespected: number;
+    /** Challenges per 100 student-days, and how they were answered. */
+    perStudentDay: number;
+    answers: Record<string, number>;
+    firedBack: { won: number; lost: number };
+    laughedOff: { worked: number; failed: number };
+    /** How far apart in rank challenger and target were, against two people picked at random (1 = no different). */
+    gapVsRandom: number;
+    /**
+     * Among the top two-fifths at week 6: rank change to the end for the more fear-backed half, minus the
+     * more respect-backed half (negative = fear-backed status is more fragile).
+     */
+    fearFragility: number;
+  };
   /** Measures for the research targets (targets.ts). */
   research: {
     /** Share of students put down, left out, or made the subject of a rumor during the semester. */
@@ -183,7 +206,49 @@ export function measure(w: World): CardMetrics {
     romanceMedianWeeks: ended.length ? ended[Math.floor(ended.length / 2)] : NaN,
     groupsUpTo9: clusters.length ? clusters.filter((x) => x <= 9).length / clusters.length : NaN,
   };
+  const liked = w.people.map((p) => w.people.filter((q) => q.id !== p.id && w.bond[q.id * n + p.id] >= LEVEL.friendly).length);
+  const respected = w.people.map((p) => w.people.filter((q) => q.id !== p.id && w.respect[q.id * n + p.id] >= 3).length);
+  const ranks = [...w.rank].map(Number);
+  const sortedRanks = [...ranks].sort((a, b) => a - b);
+  const answers: Record<string, number> = {};
+  for (const ch of w.challenges) answers[ch.answer] = (answers[ch.answer] ?? 0) + 1;
+  // Rank at the time: the Sunday before (everyone starts level).
+  const rankThen = (day: number, id: number) => {
+    const h = w.rankHistory[Math.floor(day / 7) - 1];
+    return h ? h[id] : 0;
+  };
+  const gaps = w.challenges.filter((ch) => ch.day >= 7).map((ch) => Math.abs(rankThen(ch.day, ch.by) - rankThen(ch.day, ch.target)));
+  const randomGaps: number[] = [];
+  for (const ch of w.challenges.filter((c) => c.day >= 7)) {
+    const a = w.rng.int(n);
+    const b = w.rng.int(n);
+    if (a !== b) randomGaps.push(Math.abs(rankThen(ch.day, a) - rankThen(ch.day, b)));
+  }
+  let fearFragility = NaN;
+  const r6 = w.rankHistory[5];
+  const f6 = w.fearHistory[5];
+  if (r6 && f6) {
+    const top = [...r6.keys()].sort((a, b) => r6[b] - r6[a]).slice(0, Math.floor((2 * n) / 5));
+    const byFear = [...top].sort((a, b) => f6[b] - f6[a]);
+    const half = Math.floor(byFear.length / 2);
+    const fall = (ids: number[]) => mean(ids.map((id) => w.rank[id] - r6[id]));
+    fearFragility = fall(byFear.slice(0, half)) - fall(byFear.slice(half));
+  }
+  const ladder = {
+    top: sortedRanks[n - 1],
+    topShare: sortedRanks[n - 1] / Math.max(1, n - 1),
+    median: sortedRanks[Math.floor(n / 2)],
+    rankVsLiked: pearson(ranks, liked),
+    rankVsRespected: pearson(ranks, respected),
+    perStudentDay: w.challenges.length / (n * Math.max(1, w.day)),
+    answers,
+    firedBack: { won: t('firedBackWon'), lost: t('firedBackLost') },
+    laughedOff: { worked: t('laughedOff'), failed: t('laughOffFailed') },
+    gapVsRandom: gaps.length && randomGaps.length ? mean(gaps) / Math.max(1e-9, mean(randomGaps)) : NaN,
+    fearFragility,
+  };
   return {
+    ladder,
     research,
     weeks: Math.floor(w.day / 7),
     friends: {

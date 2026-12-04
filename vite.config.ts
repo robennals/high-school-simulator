@@ -9,4 +9,6 @@ export default defineConfig({
   },
   // The tests simulate whole semesters; on a busy machine they can take longer than vitest's 5 s default.
   test: { testTimeout: 120_000 },
+  // Two pages: the 3D game (index.html) and the scene game (scenes.html).
+  build: { rollupOptions: { input: { main: 'index.html', scenes: 'scenes.html' } } },
 });

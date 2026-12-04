@@ -38,6 +38,12 @@ function report(m: CardMetrics, s: number, ms: number) {
   const g = m.gossip;
   console.log(`gossip: ${g.told} stories told; heard and believed ${g.believed}, sided with their friend ${g.loyal}, knew it was a lie ${g.knewFalse}; rumors made up ${g.rumors}, lies found out ${g.liesFoundOut}`);
   console.log(`Standing stability (4 weeks apart) ${r2(m.standingStability)}; Standing vs friends ${r2(m.standingVsFriends)}`);
+  const L = m.ladder;
+  console.log(
+    `ladder: top outranks ${L.top}, median ${L.median}; rank vs liked ${r2(L.rankVsLiked)}, vs respected ${r2(L.rankVsRespected)}; ` +
+      `challenges ${(100 * L.perStudentDay).toFixed(2)} per 100 student-days ${JSON.stringify(L.answers)}; fired back won ${L.firedBack.won}/${L.firedBack.won + L.firedBack.lost}, ` +
+      `laughed off ${L.laughedOff.worked}/${L.laughedOff.worked + L.laughedOff.failed}; gap vs random ${r2(L.gapVsRandom)}; fear fragility ${r2(L.fearFragility)}`,
+  );
   console.log(`romance: ${m.romance.couplesNow} couples now, ${m.romance.got} got together, ${m.romance.breakups} breakups, ${m.romance.refused} asked and refused`);
   console.log(`grades mean ${r2(m.gradesMean)}/10; evenings ${JSON.stringify(m.evenings)}; alone at lunch ${r2(m.aloneAtLunchPerDay)}/day; silences ${r2(m.silencesPerDay)}/day`);
   const top = Object.entries(m.cardsPlayed).sort((a, b) => b[1] - a[1]);

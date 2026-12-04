@@ -12,7 +12,8 @@
     "realism": "node --import tsx src/headless/realism.ts",
     "cards": "node --import tsx src/headless/cards-sim.ts",
     "talk": "node --import tsx src/headless/cards-talk.ts",
-    "threads": "node --import tsx src/headless/cards-threads.ts"
+    "threads": "node --import tsx src/headless/cards-threads.ts",
+    "scenes": "node --import tsx src/headless/scenes-play.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

@@ -1,17 +1,18 @@
 /**
  * The rules of the school that run between conversations (spec §8): Bonds fading, couples' upkeep,
- * Standing, trying too hard, opinions drifting, and the weekly clean-up.
+ * Respect pulling Deference, rank and Standing, trying too hard, opinions drifting, and the weekly clean-up.
  */
 import { endCouple } from './convo';
-import { CLOSE_FADE_AFTER_DAYS, COUPLE_MIN_BOND, FADE_AFTER_DAYS, FRIEND_FADE_AFTER_DAYS, LEVEL, POPULARITY_PER_FRIEND, RESPECTS, STANDING_LEVELS, TRYING_TOO_HARD } from './rules';
+import { CLOSE_FADE_AFTER_DAYS, COUPLE_MIN_BOND, FADE_AFTER_DAYS, FRIEND_FADE_AFTER_DAYS, LEVEL, STANDING_LEVELS, TRYING_TOO_HARD } from './rules';
 import type { World } from './types';
-import { applyEffects, bond, count, friendsOf, isFriend, noEffects } from './world';
+import { applyEffects, bond, count, friendsOf, noEffects, outranks } from './world';
 
 /** Everything that happens on Sunday night. */
 export function weekly(w: World) {
   fade(w);
   setRecordStraight(w);
   coupleUpkeep(w);
+  respectPullsDeference(w);
   recomputeStanding(w);
   tryingTooHard(w);
   driftOpinions(w);
@@ -22,6 +23,8 @@ export function weekly(w: World) {
   }
   w.week = { warm: new Uint8Array(w.n * w.n), coupleTime: new Map() };
   w.standingHistory.push(w.standing.slice());
+  w.rankHistory.push(w.rank.slice());
+  w.fearHistory.push(foundations(w));
   if (w.standingHistory.length === 4) w.friendsWeek4 = Uint8Array.from(w.bond, (v) => (v >= LEVEL.friends ? 1 : 0));
 }
 
@@ -79,18 +82,50 @@ function coupleUpkeep(w: World) {
   }
 }
 
-/** Popularity (Standing): 10 for each Friend, 1 for each person who respects you (3+), ranked into fifths. */
+/**
+ * Prestige lasts, dominance needs upkeep: each Deference moves 1 toward the same person's Respect. Deference
+ * that's only fear wears away unless it's won again; talent that isn't given way to yet catches up.
+ */
+function respectPullsDeference(w: World) {
+  const { deference, respect } = w;
+  for (let k = 0; k < deference.length; k++) deference[k] += Math.sign(respect[k] - deference[k]);
+}
+
+/**
+ * Rank: how many people you outrank. Standing is your fifth of the ladder by rank (ties broken by how much
+ * Deference you get in all).
+ */
 export function recomputeStanding(w: World) {
   const n = w.n;
-  const score = new Float64Array(n);
-  for (let from = 0; from < n; from++)
-    for (let to = 0; to < n; to++) {
-      if (to === from) continue;
-      if (isFriend(w, from, to)) score[to] += POPULARITY_PER_FRIEND;
-      if (w.respect[from * n + to] >= RESPECTS) score[to] += 1;
+  const given = new Float64Array(n);
+  for (let a = 0; a < n; a++) {
+    let r = 0;
+    for (let b = 0; b < n; b++) {
+      if (outranks(w, a, b)) r++;
+      given[a] += w.deference[b * n + a];
     }
-  const order = [...score.keys()].sort((a, b) => score[a] - score[b]);
-  order.forEach((id, rank) => (w.standing[id] = 1 + Math.floor((rank * STANDING_LEVELS) / n)));
+    w.rank[a] = r;
+  }
+  const order = [...given.keys()].sort((a, b) => w.rank[a] - w.rank[b] || given[a] - given[b]);
+  order.forEach((id, i) => (w.standing[id] = 1 + Math.floor((i * STANDING_LEVELS) / n)));
+}
+
+/** How far each person's Deference sits above their Respect, among those who give way to them (3+). */
+function foundations(w: World): Float32Array {
+  const n = w.n;
+  const out = new Float32Array(n);
+  for (let to = 0; to < n; to++) {
+    let sum = 0;
+    let k = 0;
+    for (let from = 0; from < n; from++) {
+      const d = w.deference[from * n + to];
+      if (from === to || d < 3) continue;
+      sum += d - w.respect[from * n + to];
+      k++;
+    }
+    out[to] = k ? sum / k : 0;
+  }
+  return out;
 }
 
 /** Rule 13: three warm cards at someone higher up, with nothing back, costs 1 of their Respect. */
@@ -107,16 +142,17 @@ function tryingTooHard(w: World) {
   applyEffects(w, fx, -1, []);
 }
 
-/** Rule 9: each opinion moves one step toward what most of a person's Friends say. */
+/** Rule 9: each opinion moves one step toward what most of a person's Friends say; the highest-ranked Friend counts double. */
 function driftOpinions(w: World) {
   const shifts: [number, number, number][] = [];
   for (const p of w.people) {
     const friends = friendsOf(w, p.id);
     if (friends.length < 2) continue;
+    const top = friends.reduce((a, b) => (w.rank[b] > w.rank[a] ? b : a));
     for (let t = 0; t < p.opinions.length; t++) {
       let lean = 0;
-      for (const f of friends) lean += Math.sign(w.people[f].opinions[t]);
-      if (Math.abs(lean) * 2 > friends.length) {
+      for (const f of friends) lean += Math.sign(w.people[f].opinions[t]) * (f === top ? 2 : 1);
+      if (Math.abs(lean) * 2 > friends.length + 1) {
         const dir = Math.sign(lean);
         if (p.opinions[t] !== 2 * dir) shifts.push([p.id, t, dir]);
       }

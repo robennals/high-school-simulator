@@ -232,6 +232,17 @@ const STANDUP = {
   forMeLater: ['I haven’t forgotten what you said to me.', 'What you did to me wasn’t okay, {name}.', 'You don’t get to act like nothing happened.'],
 };
 
+/** Answering a challenge. Responses close the exchange, so none of these ask anything. */
+const FIRE_BACK = {
+  any: ['Says the person who peaked in sixth grade.', 'Wow, {name}. Did you practice that one?', 'That’s rich, coming from you.', 'Funny. Nobody laughed, though.'],
+  /** They disagreed with what you said. */
+  disagreed: ['No, I’m right about {topic}, and you know it.', 'You’ve clearly never thought about {topic}.', 'I’ll stick with what I said about {topic}.'],
+};
+const LAUGH_OFF = {
+  any: ['Ha. Okay, fair.', 'Wow, you got me. I’ll live.', 'Sure, sure. Anyway.', 'I’ll put that on my list of problems.'],
+  disagreed: ['Okay, agree to disagree on {topic}.', 'Fair. We’ll see who’s right about {topic}.', 'Ha. Everyone’s got an opinion on {topic}.'],
+};
+
 const OPEN_UP = ['Can I tell you something? I almost didn’t come today.', 'Honestly, I’ve been kind of lonely since school started.', 'My parents have been fighting a lot. I don’t really tell people that.', 'I act like I’m fine, but I’m nervous all the time here.', 'I’m scared I’m going to fail something. I haven’t told anyone.', 'Don’t laugh, but I really miss how things were in middle school.'];
 
 const INVITE = {
@@ -444,6 +455,10 @@ function moveFor(w: World, before: readonly Play[], said: readonly Spoken[], p: 
       const wasMe = [...me.stories].some((id) => w.stories[id]?.mean && w.stories[id].actor === p.target && w.stories[id].target === p.actor);
       return follows(wasMe ? STANDUP.forMeLater : STANDUP.later);
     }
+    case 'fireback':
+      return follows(prev?.card === 'opinion' ? FIRE_BACK.disagreed : FIRE_BACK.any);
+    case 'laughoff':
+      return follows(prev?.card === 'opinion' ? LAUGH_OFF.disagreed : LAUGH_OFF.any);
     case 'openup':
       return changes(OPEN_UP);
     case 'invite':
