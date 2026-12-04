@@ -4,8 +4,9 @@ import { Rng } from '../../sim/rng';
 import { SCENES } from '../data';
 import { available, fill, oddsOf, startScene, step, type SceneRun } from '../engine';
 import { chances } from '../roll';
-import { chemistry, honesty, inCommon } from '../chemistry';
-import { chemistrySign, newDiscovery, openedUpTo, profile, spendDay, spills, trustNote } from '../knowing';
+import { chemistry, inCommon } from '../chemistry';
+import { chemistrySign, goodAt, newDiscovery, profile, spendDay } from '../knowing';
+import { helpScene, helpers, tryoutScene, tryouts } from '../actions';
 import { backers, belongings, contestWon, crowdPull, crowds, letsIn, loyalty, recordLunch, side, splitOff, strengthIn, usualTables, weekWith } from '../crowds';
 import { newGame, playDay } from '../game';
 import type { Place, SceneTemplate } from '../types';
@@ -117,12 +118,12 @@ describe('scenes', () => {
   it('plays a whole week with a bot, scenes and all', async () => {
     const g = newGame(5);
     const rng = new Rng(1);
-    const said: string[] = [];
-    const bot = { say: (t: string) => said.push(t), choose: async (_: string, options: string[]) => rng.int(options.length) };
+    const said: { text: string; kind?: string }[] = [];
+    const bot = { say: (text: string, kind?: string) => void said.push({ text, kind }), choose: async (_: string, options: unknown[]) => rng.int(options.length) };
     for (let d = 0; d < 7; d++) await playDay(g, bot);
     expect(g.w.day).toBe(7);
-    expect(said.some((t) => t.includes('✦'))).toBe(true);
-    expect(said.some((t) => t.includes('End of week 1'))).toBe(true);
+    expect(said.some((s) => s.kind === 'title')).toBe(true); // at least one scene
+    expect(said.some((s) => s.kind === 'week' && s.text === 'End of week 1')).toBe(true);
   });
 });
 
@@ -176,7 +177,7 @@ describe('crowds', () => {
   it('has a crowd back its own against outsiders, and friends back friends first', () => {
     const w = school();
     const c = crowds(w);
-    const mate = [2, 3, 4].find((p) => honesty(w, p) !== 'two-faced')!; // someone who's loyal to their group
+    const mate = 2;
     expect(side(w, c, mate, 0, 5)).toBe(1); // crowd-mate 0 against outsider 5
     like(w, mate, 5, 8);
     expect(side(w, c, mate, 0, 5)).toBe(-1); // but 5 is their friend
@@ -222,7 +223,7 @@ describe('crowds', () => {
 
   it('has a team back its own against outsiders, like a crowd', () => {
     const w = school();
-    const watcher = [9, 10, 11, 12].find((p) => honesty(w, p) !== 'two-faced')!;
+    const watcher = 9;
     for (const p of [5, watcher]) w.people[p].activity = 'band';
     w.people[0].activity = null;
     const c = crowds(w);
@@ -299,43 +300,45 @@ describe('chemistry', () => {
 });
 
 describe('getting to know people', () => {
-  it('makes some students two-faced and some loyal, the edgy and status-hungry likelier to be two-faced', () => {
-    const w = createWorld({ students: 400, seed: 3 });
-    const all = w.people.map((p) => honesty(w, p.id));
-    const share = (h: string, ids = w.people.map((p) => p.id)) => ids.filter((id) => all[id] === h).length / ids.length;
-    expect(share('two-faced')).toBeGreaterThan(0.05);
-    expect(share('two-faced')).toBeLessThan(0.3);
-    expect(share('loyal')).toBeGreaterThan(0.15);
-    const tempted = w.people.filter((p) => p.personality.statusDrive === 2 && p.personality.A === -1).map((p) => p.id);
-    expect(share('two-faced', tempted)).toBeGreaterThan(share('two-faced'));
-  });
-
-  it('has a two-faced friend side with power instead of with you', () => {
-    const w = createWorld({ students: 400, seed: 3 });
-    const sneak = w.people.find((p) => honesty(w, p.id) === 'two-faced')!.id;
-    const [a, b] = w.people.filter((p) => p.id !== sneak).map((p) => p.id);
-    w.bond[sneak * w.n + a] = w.bond[a * w.n + sneak] = 9; // a's friend
-    w.deference[sneak * w.n + b] = 4; // but gives way to b
-    expect(side(w, crowds(w), sneak, a, b)).toBe(-1);
-  });
-
-  it('spreads what you told someone two-faced, and then you know', () => {
-    const w = createWorld({ students: 400, seed: 3 });
-    const sneak = w.people.find((p) => honesty(w, p.id) === 'two-faced' && p.id !== 0)!.id;
-    const found = newDiscovery();
-    const rng = new Rng(2);
-    for (let i = 0; i < 20; i++) openedUpTo(w, [sneak], rng); // a third of the time, each
-    expect(spills(w, found, 0)).toEqual([]); // not yet
-    w.day += 2;
-    const lines = spills(w, found, 0);
-    expect(lines.length).toBeGreaterThan(0);
-    expect(found.trustKnown.get(sneak)).toBe('two-faced');
-    expect(trustNote(found, sneak)).toBe('two-faced');
-  });
-
   it('shows ? for someone you have never spent time with', () => {
     const w = createWorld({ students: 20, seed: 2 });
     expect(profile(w, newDiscovery(), 0, 7)).toBe('?');
+  });
+});
+
+describe('asking for help and trying out', () => {
+  it('lets you ask someone you know is good at something, and makes you better at it if they help', () => {
+    const w = createWorld({ students: 30, seed: 4 });
+    const found = newDiscovery();
+    const helper = 5;
+    const ability = goodAt(w, helper);
+    w.people[helper].abilities[ability] = 5;
+    w.people[0].abilities[ability] = 1;
+    w.bond[helper] = w.bond[helper * w.n] = 8; // friends
+    for (const day of [0, 1, 2, 3]) {
+      w.day = day;
+      spendDay(w, found, 0, helper, new Rng(day));
+    }
+    expect(helpers(w, found, 0).map((h) => [h.id, h.ability])).toContainEqual([helper, ability]);
+    const run = startScene(helpScene(w, 0, helper, ability), { w, you: 0, place: 'evening', present: [helper] })!;
+    const ask = run.template.beats.ask.options[0];
+    expect(oddsOf(ask, run.ctx)!.mods.map((m) => m.why)).toEqual(expect.arrayContaining([expect.stringContaining('friend'), 'they’re great at it']));
+    step(run, ask, new Rng(1), 'hit');
+    expect(w.people[0].abilities[ability]).toBe(2);
+  });
+
+  it('lets you try out for a team you’re good enough for, and join it', () => {
+    const w = createWorld({ students: 30, seed: 4 });
+    const me = w.people[0];
+    me.activity = null;
+    me.gender = 'girl';
+    me.abilities.athletics = 3;
+    const team = tryouts(w, 0).find((a) => a.id === 'soccer-girls');
+    expect(team).toBeDefined();
+    const run = startScene(tryoutScene('soccer-girls'), { w, you: 0, place: 'evening', present: [] })!;
+    step(run, run.template.beats.go.options[0], new Rng(1), 'hit');
+    expect(me.activity).toBe('soccer-girls');
+    expect(tryouts(w, 0)).toEqual([]);
   });
 });
 

@@ -69,8 +69,8 @@ choice:
 
 ## Chemistry: explore or exploit
 
-More on discovering people, including what they're good at and whether to
-trust them: [knowing.md](knowing.md).
+More on discovering people, including what they're good at and asking them
+for help: [knowing.md](knowing.md).
 
 How well two people would get on is mostly hidden at first. Each pair has a
 fixed, mutual **chemistry** from −3 to +3 (`src/scenes/chemistry.ts`):

@@ -21,13 +21,45 @@ function respectedBy(g: Game, id: number): number {
   return n;
 }
 
-/** One person on the map: everything you know about them, or just their name and "?" if you've never spent time with them. */
+/** What the map shows about one person: everything you know, or only their name if you've never spent time with them. */
+export interface PersonInfo {
+  id: number;
+  name: string;
+  you: boolean;
+  leads: boolean;
+  /** Whether you've spent time with them (otherwise everything else is unknown). */
+  known: boolean;
+  place: number;
+  outranks: number;
+  respectedBy: number;
+  /** ♥ likes you, ♥♥ friend, ✗ dislikes you; ▲ outranks you, ▼ you outrank them. */
+  toYou: string;
+  /** What you've found out: chemistry, what they're good at. */
+  profile: string;
+}
+
+export function personInfo(g: Game, id: number, lead: number): PersonInfo {
+  return {
+    id,
+    name: id === g.you ? 'You' : first(g, id),
+    you: id === g.you,
+    leads: id === lead,
+    known: id === g.you || daysWith(g.found, id) > 0,
+    place: place(g, id),
+    outranks: g.w.rank[id],
+    respectedBy: respectedBy(g, id),
+    toYou: id === g.you ? '' : toYou(g, id),
+    profile: id === g.you ? '' : profile(g.w, g.found, g.you, id),
+  };
+}
+
+/** One person on the text map. */
 function person(g: Game, id: number, lead: number): string {
-  const star = id === lead ? '★' : '';
-  if (id === g.you) return `${star}YOU #${place(g, id)} (${g.w.rank[id]}, ${respectedBy(g, id)})`;
-  if (!daysWith(g.found, id)) return `${star}${first(g, id)} ?`;
-  const known = profile(g.w, g.found, g.you, id);
-  return `${star}${first(g, id)} #${place(g, id)} (${g.w.rank[id]}, ${respectedBy(g, id)})${toYou(g, id) ? ` ${toYou(g, id)}` : ''} [${known}]`;
+  const p = personInfo(g, id, lead);
+  const star = p.leads ? '★' : '';
+  if (p.you) return `${star}YOU #${p.place} (${p.outranks}, ${p.respectedBy})`;
+  if (!p.known) return `${star}${p.name} ?`;
+  return `${star}${p.name} #${p.place} (${p.outranks}, ${p.respectedBy})${p.toYou ? ` ${p.toYou}` : ''} [${p.profile}]`;
 }
 
 /** How you and someone stand: ♥ their Bond with you, and whether one of you outranks the other. */
@@ -48,7 +80,7 @@ export function schoolMap(g: Game): string {
     'Crowds (who usually sits together), highest first. ★ leads the crowd. Everyone knows who sits where and who leads;',
     'the rest you only know about people you’ve spent time with. Anyone you haven’t: name ?.',
     'People you know: name #place (outranks N, respected by N), then toward you: ♥ likes you, ♥♥ friend, ✗ dislikes you, ▲ outranks you, ▼ you outrank them;',
-    'then what you’ve found out (? means a guess): how well you get on (✦✦✦ really click, ✦✦ click, ✦ some, · nothing much, ⊘ don’t click), what they’re good at, and whether to trust them.',
+    'then what you’ve found out (? means a guess): how well you get on (✦✦✦ really click, ✦✦ click, ✦ some, · nothing much, ⊘ don’t click), and what they’re good at.',
   ];
   for (const [t, ids] of list) {
     const lead = c.leader.get(t)!;

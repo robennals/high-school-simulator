@@ -9,21 +9,39 @@ import { recomputeStanding } from '../cards/school';
 import type { World } from '../cards/types';
 import { applyEffects, bond, createWorld, friendsOf, isFriend, noEffects, outranks, together } from '../cards/world';
 import { Rng } from '../sim/rng';
+import { ABILITIES, type Ability, type Interest } from '../sim/content';
 import { SCENES } from './data';
 import { available, fill, oddsOf, startScene, step, type SceneRun } from './engine';
+import type { Rolled } from './roll';
 import { CROWD, activityName, backers, belongings, crowds, letsIn, placeInCrowd, recordLunch, splitOff, takeNews, weekWith } from './crowds';
 import { lunchTables, practice, seat, sunday, tableLife, usualTables } from './offscreen';
-import { MOVES, type Place, type SceneTemplate } from './types';
+import { MOVES, type Mod, type Place, type SceneTemplate } from './types';
 import { shortName } from './names';
-import { chemistry, inCommon } from './chemistry';
-import { knowOldFriends, newDiscovery, profile, spendDay, spills, type Discovery } from './knowing';
+import { chemistry, chemistryTable, inCommon } from './chemistry';
+import { knowOldFriends, newDiscovery, profile, skillNote, spendDay, type Discovery } from './knowing';
+import { helpScene, helpers, tryoutScene, tryouts } from './actions';
 
-/** How the game talks to whoever is playing: a person at a terminal, or a bot. */
+/** What kind of line the game is saying, so each front end can show it its own way. */
+export type SayKind = 'day' | 'place' | 'title' | 'text' | 'roll' | 'learned' | 'note' | 'week' | 'ladder' | 'news';
+
+/** One thing you could pick: a plain label, or a scene option with its move, cost and odds. */
+export interface Choice {
+  label: string;
+  /** The move's name ("Stand up"), for scene options. */
+  move?: string;
+  cost?: number;
+  /** Chances in 36ths, the total modifier, and every printed reason. */
+  odds?: { hit: number; mixed: number; miss: number; mod: number; mods: Mod[] };
+}
+
+/** How the game talks to whoever is playing: a person at a terminal, in a browser, or a bot. */
 export interface Player {
   /** Pick one of `options` (returns its index). */
-  choose(prompt: string, options: string[]): Promise<number>;
-  say(text: string): void;
+  choose(prompt: string, options: Choice[]): Promise<number>;
+  say(text: string, kind?: SayKind, roll?: Rolled): void;
 }
+
+const plain = (labels: string[]): Choice[] => labels.map((label) => ({ label }));
 
 export interface Game {
   w: World;
@@ -42,12 +60,46 @@ const SCENE_CHANCE: Record<Place, number> = { hallway: 0.6, class: 0.5, lunch: 0
 /** A scene isn't dealt again for this many days. */
 const SCENE_REST_DAYS = 6;
 
-export function newGame(seed: number): Game {
+/** Who you are, chosen on the start screen. */
+export interface Profile {
+  name: string;
+  gender: 'boy' | 'girl';
+  /** Your two strengths: 4 points each; the other abilities get 1. */
+  strengths: [Ability, Ability];
+  /** Up to three interests. */
+  interests: Interest[];
+}
+
+export function newGame(seed: number, you?: Profile): Game {
   const w = createWorld({ students: 200, seed });
   joinActivities(w);
+  if (you) {
+    const me = w.people[0];
+    me.name = you.name;
+    me.gender = you.gender;
+    for (const a of ABILITIES) me.abilities[a] = you.strengths.includes(a) ? 4 : 1;
+    me.interests = new Map(you.interests.map((i) => [i, 1]));
+    // You pick your own team, by trying out.
+    me.activity = null;
+  }
+  uniqueNames(w);
+  // Chemistry is worked out now, at the start of the year (old friends already click).
+  chemistryTable(w);
   const found = newDiscovery();
   knowOldFriends(w, found, 0);
   return { w, you: 0, rng: new Rng(seed * 7919 + 1), seen: new Map(), found };
+}
+
+/** Give anyone who shares a full name with someone else a different last name, so no two students are named the same. */
+function uniqueNames(w: World) {
+  const taken = new Set<string>();
+  const lasts = w.people.map((p) => p.name.split(' ')[1]);
+  for (const p of w.people) {
+    let name = p.name;
+    for (let i = 0; taken.has(name); i++) name = `${p.name.split(' ')[0]} ${lasts[(p.id * 7 + i) % lasts.length]}`;
+    p.name = name;
+    taken.add(name);
+  }
 }
 
 /** A name to show, told apart from anyone with the same first name. */
@@ -140,32 +192,30 @@ const pct = (n36: number) => `${Math.round((100 * n36) / 36)}%`;
 
 /** Play a scene through, beat by beat. */
 export async function playScene(g: Game, run: SceneRun, p: Player) {
-  p.say(`\n  ✦ ${run.template.title}`);
+  p.say(run.template.title, 'title');
   while (run.beat) {
     const beat = run.template.beats[run.beat];
-    p.say(`  ${fill(beat.text, run.ctx)}`);
+    p.say(fill(beat.text, run.ctx), 'text');
     const opts = available(beat, run.ctx);
-    const labels = opts.map((o) => {
+    const choices: Choice[] = opts.map((o) => {
       const odds = oddsOf(o, run.ctx);
-      const label = fill(o.label, run.ctx);
-      const tag = label.toLowerCase().startsWith(MOVES[o.move].name.toLowerCase()) ? '' : `[${MOVES[o.move].name}] `;
-      const head = `${tag}${label}${o.cost ? ` (${o.cost}⚡)` : ''}`;
-      if (!odds) return `${head}  — no roll`;
-      const sign = odds.mod >= 0 ? '+' : '−';
-      const why = odds.mods.length ? odds.mods.map((m) => `${m.d > 0 ? '+' : '−'}${Math.abs(m.d)} ${m.why}`).join(', ') : 'nothing helping or hurting';
-      return `${head}\n          roll 2d6 ${sign}${Math.abs(odds.mod)} (${why}): works ${pct(odds.chances.hit)} · at a cost ${pct(odds.chances.mixed)} · fails ${pct(odds.chances.miss)}`;
+      return {
+        label: fill(o.label, run.ctx),
+        move: MOVES[o.move].name,
+        cost: o.cost,
+        odds: odds ? { ...odds.chances, mod: odds.mod, mods: odds.mods } : undefined,
+      };
     });
-    const i = await p.choose(`  What do you do? (⚡${g.w.people[g.you].energy})`, labels);
+    const i = await p.choose('What do you do?', choices);
     const played = step(run, opts[i], g.rng);
     if (played.rolled) {
       const { dice, mod, result } = played.rolled;
-      p.say(`  🎲 ${dice[0]}+${dice[1]}${mod ? (mod > 0 ? ` +${mod}` : ` ${mod}`) : ''} = ${dice[0] + dice[1] + mod}: ${result === 'hit' ? 'it works' : result === 'mixed' ? 'it works, at a cost' : 'it fails'}`);
+      p.say(`${dice[0]}+${dice[1]}${mod ? (mod > 0 ? ` +${mod}` : ` ${mod}`) : ''} = ${dice[0] + dice[1] + mod}: ${result === 'hit' ? 'it works' : result === 'mixed' ? 'it works, at a cost' : 'it fails'}`, 'roll', played.rolled);
     }
-    p.say(`  ${played.text}`);
+    p.say(played.text, 'text');
   }
 }
 
-/** A quiet moment: time with someone here, a little closer. */
 /** A quiet moment: time with someone here, closer if you click (and nowhere if you really don't). */
 function quiet(g: Game, present: number[], p: Player) {
   if (!present.length) return;
@@ -173,13 +223,13 @@ function quiet(g: Game, present: number[], p: Player) {
   const chem = chemistry(g.w, g.you, o);
   const shared = inCommon(g.w, g.you, o);
   const what = shared && g.rng.chance(0.6) ? shared : g.rng.pick(['the math test', 'a video everyone’s watching', 'the cafeteria pizza', 'weekend plans', 'nothing much', 'a teacher’s weird tie']);
-  p.say(`  You and ${first(g, o)} talk about ${what}.${chem <= -1 ? ' It doesn’t really go anywhere.' : ''}`);
+  p.say(`You and ${first(g, o)} talk about ${what}.${chem <= -1 ? ' It doesn’t really go anywhere.' : ''}`, 'text');
   if (chem >= 0) applyEffects(g.w, { ...noEffects(), bond: [{ a: g.you, b: o, d: 1 }] }, g.you, [g.you, o]);
 }
 
 /** Spend the day with these people: you find out a little more about each of them. */
 function getToKnow(g: Game, present: number[], p: Player) {
-  for (const o of present) for (const line of spendDay(g.w, g.found, g.you, o, g.rng)) p.say(`  ${line}`);
+  for (const o of present) for (const line of spendDay(g.w, g.found, g.you, o, g.rng)) p.say(line, 'learned');
 }
 
 async function slot(g: Game, place: Place, present: number[], p: Player) {
@@ -201,18 +251,19 @@ export async function playDay(g: Game, p: Player) {
   }
   w.hangouts = [];
   if (dow < 5) {
-    p.say(`\n━━ ${DAYS[dow]}, week ${Math.floor(w.day / 7) + 1} ━━  ${board(g)}${changes(g)}`);
-    for (const line of spills(w, g.found, g.you)) p.say(`  ${line}`);
+    p.say(`${DAYS[dow]}, week ${Math.floor(w.day / 7) + 1}`, 'day');
+    const changed = changes(g);
+    if (changed) p.say(changed, 'note');
     // Before school: groups by the lockers.
     const groups = seat(w, 50, 4, [g.you]).filter((t) => t.length >= 2);
     const near = g.rng.shuffle(groups).sort((a, b) => score(g, b) - score(g, a)).slice(0, 3);
-    const h = await p.choose('Before school, by the lockers:', [...near.map((t) => `Hang out with ${describe(g, t)}`), 'Keep to yourself']);
+    const h = await p.choose('Before school, by the lockers:', plain([...near.map((t) => `Hang out with ${describe(g, t)}`), 'Keep to yourself']));
     await slot(g, 'hallway', near[h] ?? [], p);
     // A class: whoever's in your section.
     const period = g.rng.int(w.sections.length);
     const section = w.sections[period];
     const classmates = g.rng.shuffle([...Array(w.n).keys()].filter((q) => q !== g.you && section[q] === section[g.you])).slice(0, 4);
-    p.say(`\nClass, period ${period + 1}, next to ${names(g, classmates)}.`);
+    p.say(`Class, period ${period + 1}, next to ${names(g, classmates)}.`, 'place');
     await slot(g, 'class', classmates, p);
     // Lunch: pick a table; everyone else's tables live their own lunch.
     const tables = seat(w, lunchTables(w), 8, [g.you], usualTables(w));
@@ -224,11 +275,11 @@ export async function playDay(g: Game, p: Player) {
     const shown = [...new Set([...mine, ...ranked.slice(0, 4), ...g.rng.shuffle([...tables]).slice(0, 1)])];
     // You can always pull up a chair, unless a crowd's leader keeps you out.
     const open = shown.filter((tb) => letsIn(w, c, tableNo(tb), g.you));
-    for (const tb of shown.filter((x) => !open.includes(x))) p.say(`  (${crowdName(g, tb)} has no room for you: ${first(g, c.leader.get(tableNo(tb))!)} is cool to you.)`);
+    for (const tb of shown.filter((x) => !open.includes(x))) p.say(`${crowdName(g, tb)} has no room for you: ${first(g, c.leader.get(tableNo(tb))!)} is cool to you.`, 'note');
     // Starting your own crowd (crowd rule 7): when at least two friends would come with you.
     const followers = backers(w, c, g.you);
     const found = followers.length >= CROWD.splitBackers ? `Start your own table with ${followers.map((f) => first(g, f)).join(', ')} (their crowds’ leaders will take it badly)` : null;
-    const t = await p.choose('\nLunch. Where do you sit?', [...open.map((tb) => `With ${describe(g, tb)}`), ...(found ? [found] : []), 'Alone']);
+    const t = await p.choose('Lunch. Where do you sit?', plain([...open.map((tb) => `With ${describe(g, tb)}`), ...(found ? [found] : []), 'Alone']));
     let table = open[t] ?? [];
     if (found && t === open.length) {
       // Everyone moves to the new table today: take them out of wherever they were sitting.
@@ -236,7 +287,7 @@ export async function playDay(g: Game, p: Player) {
       splitOff(w, g.you, followers, lunchTables(w));
       table = [...followers];
       tables.push(table);
-      p.say(`  You take an empty table by the windows. ${followers.map((f) => first(g, f)).join(' and ')} bring their trays over. It’s yours now.`);
+      p.say(`You take an empty table by the windows. ${followers.map((f) => first(g, f)).join(' and ')} bring their trays over. It’s yours now.`, 'text');
     }
     usualTables(w)[g.you] = table.length ? usualTables(w)[table[0]] : -1;
     for (const tb of tables) tableLife(w, tb === table ? [...tb, g.you] : tb, g.you);
@@ -245,36 +296,51 @@ export async function playDay(g: Game, p: Player) {
     // After school: your activity, a hangout someone said yes to, or home.
     const friend = w.hangouts.find(([a]) => a === g.you)?.[1];
     if (friend !== undefined) {
-      p.say(`\nAfter school you hang out with ${first(g, friend)}.`);
+      p.say(`After school you hang out with ${first(g, friend)}.`, 'place');
       applyEffects(w, { ...noEffects(), bond: [{ a: g.you, b: friend, d: 2 }] }, g.you, [g.you, friend]);
     }
     // Teams practice Monday to Thursday (you skip yours if you're hanging out).
     if (dow < 4) {
       const team = practice(w, friend === undefined ? g.you : -1);
       if (friend === undefined && me.activity) {
-        p.say(`\nAfter school: ${activityName(me.activity)} practice, with ${names(g, team)}.`);
+        p.say(`After school: ${activityName(me.activity)} practice, with ${names(g, team)}.`, 'place');
         await slot(g, 'practice', team, p);
       }
     }
     // The evening.
-    const evenings = ['Homework (grades up)', 'Rest (wake with more ⚡)', 'Scroll your phone (hear gossip, wake tired)'];
+    // The evening: one thing, from a list that grows as you get to know people and get better at things.
     const myFriends = friendsOf(w, g.you);
-    if (myFriends.length) evenings.push(`Call a friend (${myFriends.map((f) => first(g, f)).join(', ')})`);
-    const e = await p.choose('\nThis evening:', evenings);
-    if (e === 0) me.grades = Math.min(10, me.grades + 1);
-    if (e === 1) me.nextWake = ENERGY_WAKE_RESTED;
-    if (e === 2) {
-      me.nextWake = ENERGY_WAKE_PHONE;
-      // In the loop: a story going around that you hadn't heard.
-      const going = w.stories.filter((st) => w.day - st.day <= 14 && !me.stories.has(st.id));
-      if (going.length) {
-        const st = g.rng.pick(going);
-        me.stories.add(st.id);
-        const words = STORY_WORDS[st.kind].replace('{a}', first(g, st.actor)).replace('{b}', st.target >= 0 ? first(g, st.target) : 'someone');
-        p.say(`  On your phone: ${words}`);
-      }
-    }
-    if (e === 3) await slot(g, 'evening', g.rng.shuffle(myFriends).slice(0, 2), p);
+    const evenings: { label: string; run: () => Promise<void> | void }[] = [
+      { label: 'Homework (grades up)', run: () => void (me.grades = Math.min(10, me.grades + 1)) },
+      { label: 'Rest (wake with more ⚡)', run: () => void (me.nextWake = ENERGY_WAKE_RESTED) },
+      {
+        label: 'Scroll your phone (hear gossip, wake tired)',
+        run: () => {
+          me.nextWake = ENERGY_WAKE_PHONE;
+          // In the loop: a story going around that you hadn't heard.
+          const going = w.stories.filter((st) => w.day - st.day <= 14 && !me.stories.has(st.id));
+          if (!going.length) return;
+          const st = g.rng.pick(going);
+          me.stories.add(st.id);
+          p.say(`On your phone: ${STORY_WORDS[st.kind].replace('{a}', first(g, st.actor)).replace('{b}', st.target >= 0 ? first(g, st.target) : 'someone')}`, 'note');
+        },
+      },
+    ];
+    if (myFriends.length) evenings.push({ label: `Call a friend (${myFriends.map((f) => first(g, f)).join(', ')})`, run: () => slot(g, 'evening', g.rng.shuffle(myFriends).slice(0, 2), p) });
+    // Ask someone for help with what you think they're good at; how likely they are to say yes depends on how close you are.
+    for (const h of helpers(w, g.found, g.you).slice(0, 3))
+      evenings.push({
+        label: `Ask ${tagged(g, h.id)} for help with ${skillNote(w, g.found, h.id)}`,
+        run: async () => {
+          getToKnow(g, [h.id], p);
+          await playScene(g, startScene(helpScene(w, g.you, h.id, h.ability), { w, you: g.you, place: 'evening', present: [h.id] })!, p);
+        },
+      });
+    // Try out for a team, once you're good enough at what it needs.
+    for (const a of tryouts(w, g.you))
+      evenings.push({ label: `${a.tryout ? 'Try out for' : 'Sign up for'} ${a.name}`, run: () => playScene(g, startScene(tryoutScene(a.id), { w, you: g.you, place: 'evening', present: [] })!, p) });
+    const e = await p.choose('This evening:', plain(evenings.map((x) => x.label)));
+    await evenings[e].run();
   }
   recomputeStanding(w);
   if (dow === 6) {
@@ -283,9 +349,10 @@ export async function playDay(g: Game, p: Player) {
     const lead = before.leader.get(before.of[g.you]);
     const away = w.day >= 7 && lead !== undefined && lead !== g.you && weekWith(w, g.you, before.of[g.you]) < CROWD.loyalDays;
     sunday(w, [g.you]);
-    if (away) p.say(`\n${first(g, lead!)} noticed you weren’t at the table much this week (${first(g, lead!)}’s Bond with you −1).`);
-    const crowdNews = takeNews(w);
-    p.say(`\n━━ End of week ${Math.floor(w.day / 7) + 1} ━━\n${ladder(g)}${crowdNews.length ? `\nCrowd news:\n${crowdNews.map((l) => `  • ${l}`).join('\n')}` : ''}`);
+    p.say(`End of week ${Math.floor(w.day / 7) + 1}`, 'week');
+    if (away) p.say(`${first(g, lead!)} noticed you weren’t at the table much this week (${first(g, lead!)}’s Bond with you −1).`, 'note');
+    p.say(ladder(g), 'ladder');
+    for (const line of takeNews(w)) p.say(line, 'news');
   }
   w.day++;
 }
@@ -355,7 +422,7 @@ function changes(g: Game): string {
   ].filter(Boolean);
   const moved = g.last.place - was.place;
   if (moved && !lines.length) lines.push(moved > 0 ? 'others climbed past you' : 'people above you slipped');
-  return moved || lines.length ? `\n  Since yesterday: ${moved ? `${moved < 0 ? 'up' : 'down'} ${Math.abs(moved)} places · ` : ''}${lines.join('; ')}` : '';
+  return moved || lines.length ? `Since yesterday: ${moved ? `${moved < 0 ? 'up' : 'down'} ${Math.abs(moved)} places · ` : ''}${lines.join('; ')}` : '';
 }
 
 /** The ladder: the top five, and the people just around you. */

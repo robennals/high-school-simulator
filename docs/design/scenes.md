@@ -1,6 +1,6 @@
 # Scenes on a moving board
 
-**Status: text prototype (`pnpm scenes`).** A new direction, being tried
+**Status: playable in the browser (`pnpm dev`, then open `/scenes.html`) and in the terminal (`pnpm scenes`).** A new direction, being tried
 alongside the [card rules](card-rules-spec.md); the
 [pecking order](status-hierarchy.md) supplies the shared state.
 

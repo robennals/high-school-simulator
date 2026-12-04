@@ -1,5 +1,5 @@
 /** Short constructors for effects, so scene files read like the rulebook. */
-import type { Effect, Role } from './types';
+import type { Ability, Effect, Role } from './types';
 
 /** Change the Bond between two roles (usually `you` and someone). */
 export const bond = (a: Role, b: Role, d: number): Effect => ({ kind: 'bond', a, b, d });
@@ -15,3 +15,7 @@ export const favor = (debtor: Role): Effect => ({ kind: 'favor', debtor });
 export const hangout = (w: Role): Effect => ({ kind: 'hangout', with: w });
 /** You split off with these crowd-mates: a new crowd at a new table, which you lead. */
 export const split = (...w: Role[]): Effect => ({ kind: 'split', with: w });
+/** One of your abilities goes up by `d` (to at most 5). */
+export const skillUp = (ability: Ability, d = 1): Effect => ({ kind: 'skill', ability, d });
+/** You join an activity's team. */
+export const join = (activity: string): Effect => ({ kind: 'join', activity });

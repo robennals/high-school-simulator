@@ -50,7 +50,11 @@ export type Effect =
   /** You and `with` will hang out after school. */
   | { kind: 'hangout'; with: Role }
   /** You take `with` to a new table: a new crowd that you lead (crowd rule 6). */
-  | { kind: 'split'; with: Role[] };
+  | { kind: 'split'; with: Role[] }
+  /** One of your abilities goes up (to at most 5). */
+  | { kind: 'skill'; ability: Ability; d: number }
+  /** You join an activity's team. */
+  | { kind: 'join'; activity: string };
 
 export interface Outcome {
   /** What happens, in second person. Placeholders: {role} for a first name, {role.he}/{role.him}/{role.his}. */

@@ -6,7 +6,6 @@ import { newStory } from '../cards/convo';
 import { CHALLENGE, ENERGY_MAX, FAVOR_DAYS } from '../cards/rules';
 import { applyEffects, deference, noEffects } from '../cards/world';
 import { contestWon, splitOff } from './crowds';
-import { openedUpTo } from './knowing';
 import { lunchTables } from './offscreen';
 import type { Rng } from '../sim/rng';
 import { chances, roll, total, type Result, type Rolled } from './roll';
@@ -68,11 +67,6 @@ export function choose(o: Option, ctx: SceneCtx, rng: Rng, force?: Result): Play
   }
   const outcome = (result === 'mixed' ? o.mixed : result === 'miss' ? o.miss : o.hit) ?? o.hit;
   apply(outcome.fx, ctx);
-  // Opening up to someone: if they're two-faced, it may get around.
-  if (o.move === 'openup') {
-    const to = outcome.fx.flatMap((e) => (e.kind === 'bond' && e.d > 0 && (e.a === 'you' || e.b === 'you') ? [ctx.cast[e.a === 'you' ? e.b : e.a]] : []));
-    openedUpTo(ctx.w, to.filter((x) => x !== undefined && x !== ctx.you), rng);
-  }
   return { rolled, outcome, text: fill(outcome.text, ctx) };
 }
 
@@ -144,6 +138,14 @@ export function apply(effects: readonly Effect[], ctx: SceneCtx) {
         break;
       case 'split':
         splitOff(w, ctx.you, e.with.map((r) => id(ctx, r)), lunchTables(w));
+        break;
+      case 'skill': {
+        const ab = w.people[ctx.you].abilities;
+        ab[e.ability] = Math.max(0, Math.min(5, ab[e.ability] + e.d));
+        break;
+      }
+      case 'join':
+        w.people[ctx.you].activity = e.activity;
         break;
     }
     applyEffects(w, fx, ctx.you, here);

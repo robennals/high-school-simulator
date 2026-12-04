@@ -4,9 +4,10 @@
 [scenes on a moving board](scenes.md); works with [crowds](crowds.md).
 
 **Summary.** Everything personal about another student is hidden until you've
-spent time with them: how well you'd get on, what they're good at, and whether
-you can trust them. Each comes into focus at its own pace — from "?" to a
-guess to for sure — and trust can also be learned the hard way. What's public
+spent time with them: how well you'd get on, and what they're good at. Each
+comes into focus at its own pace, from "?" to a guess to for sure. Friends who
+are good at something can help you get better at it, if they're close enough
+to say yes. What's public
 is what everyone at school knows: who sits with whom, and who leads. So every
 friendship is an explore-or-exploit choice: build on the people you know, or
 spend time finding out about people who might turn out to be better.
@@ -15,9 +16,8 @@ spend time finding out about people who might turn out to be better.
 
 | Trait | What it is | What it does |
 | --- | --- | --- |
-| **Chemistry** (per pair, −3 to +3) | Shared interests (+1 each, up to +2), agreeing on strong opinions (±1), and an unpredictable click (−2 to +2) | Sets how fast you get closer; Friends need chemistry 0+ |
-| **Good at** | Their best ability: sports, schoolwork, art and music, tech, style, being funny | What they can help with (scenes, and future rules) |
-| **Honesty**: loyal, ordinary, or two-faced | Partly personality (edgy and status-hungry → likelier two-faced; warm and traditional → likelier loyal), partly chance | A two-faced friend sides with power, not with you, in a contest; open up to them and it may get around |
+| **Chemistry** (per pair, −3 to +3) | Shared interests (+1 each, up to +2), agreeing on strong opinions (±1), and an unpredictable click (−2 to +2); old friends from middle school at least +1 | Sets how fast you get closer; Friends need chemistry 0+ |
+| **Good at** | Their best ability: sports, schoolwork, art and music, tech, style, being funny | Who you can ask for help, and with what |
 
 Numbers: `CHEMISTRY` (`src/scenes/chemistry.ts`) and `KNOWING`
 (`src/scenes/knowing.ts`).
@@ -27,29 +27,36 @@ Numbers: `CHEMISTRY` (`src/scenes/chemistry.ts`) and `KNOWING`
 A day counts when you're in the same place (lockers, class, lunch, practice,
 a call). Each person you meet comes into focus like this:
 
-| Days together | Chemistry | Good at | Trust |
-| --- | --- | --- | --- |
-| 0 | ? | ? | ? |
-| 1 | a guess, off by up to 1 (✦✦?) | | |
-| 2 | | a guess, right 70% of the time (sports?) | |
-| 3 | for sure (✦✦), with a line if notable | | |
-| 4 | | for sure, with a line | |
-| 6 | | | a sense, right two times in three (seems loyal?) |
-| 10 | | | loyal friends have shown it for sure |
-
-**Learning the hard way:** open up to someone two-faced, and a third of the
-time it's all over their crowd two days later. People in their crowd respect
-you a little less, you like them a lot less, and you know for sure what they
-are.
+| Days together | Chemistry | Good at |
+| --- | --- | --- |
+| 0 | ? | ? |
+| 1 | a guess, off by up to 1 (✦✦?) | |
+| 2 | | a guess, right 70% of the time (sports?) |
+| 3 | for sure (✦✦), with a line if notable | |
+| 4 | | for sure, with a line |
 
 **Old friends** from middle school (Friendly or closer at the start) are
 already known to you.
+
+## Asking for help, and trying out
+
+- **Ask for help** (an evening): with anyone you know at least a little who
+  you think is good at something you're not as good at. Roll 2d6 + how close
+  you are (a Friend +2, Friendly +1, Cool −1) + 1 if they're great at it
+  (level 5). **Works:** you get better at it yourself (+1), with schoolwork
+  your grades go up too, you get closer (+2), and you hang out tomorrow.
+  **At a cost:** some tips, a little closer (and with schoolwork, grades +1).
+  **Fails:** they're busy. If they turn out not to be good at it after all,
+  you find out.
+- **Try out for a team** (an evening), once you're at least 2 at what it needs
+  and not on one: roll 2d6 + that skill + 1 if a Friend on the team vouches
+  for you. Getting better through friends' help is how you get good enough.
 
 ## What you see
 
 - **On the map,** anyone you haven't spent time with is just a name and "?".
   People you know show their place and standing, how they feel about you,
-  and what you've found out: "Marco #92 ♥▼ [✦, schoolwork, seems loyal?]".
+  and what you've found out: "Marco #92 ♥▼ [✦, schoolwork]".
 - **At lunch,** the people you know at each table, with the same note.
 - **As you learn,** a line when something notable comes into focus: "✦ You and
   Amy really get on: you're both into hip-hop", "⊘ You and Omar just don't
@@ -62,18 +69,5 @@ already known to you.
   likely to be a ⊘ as a ✦✦✦.
 - **Exploiting has limits.** Friends need chemistry; your crowd may not have
   the people you'd click with most.
-- **Trust takes time,** and the people quickest to back you aren't always the
-  ones who will. Opening up builds closeness, and it's also how you find out
-  who's two-faced.
-
-## Open questions
-
-1. **Good at** doesn't yet change anything on its own; next could be friends
-   who are good at schoolwork helping your grades, or sporty friends getting
-   you onto a team.
-2. **Trust and the odds.** The printed odds for a contest use who really
-   backs whom, so a two-faced friend's betrayal is already in the numbers
-   before you know it. Hiding that would mean printing odds from what you
-   believe, not what's true.
-3. **Two-faced off-screen.** Two-faced students side with power in every
-   contest, but don't spread other students' secrets off-screen yet.
+- **Who you know is what you can become.** Friends who are good at things are
+  how you get better at them, and only close friends reliably say yes.

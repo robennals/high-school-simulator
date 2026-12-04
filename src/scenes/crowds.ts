@@ -5,7 +5,6 @@
  */
 import { LEVEL } from '../cards/rules';
 import { ACTIVITIES } from '../sim/content';
-import { honesty } from './chemistry';
 import type { World } from '../cards/types';
 import { applyEffects, bond, deference, isFriend, noEffects } from '../cards/world';
 
@@ -220,11 +219,9 @@ export function letsIn(w: World, c: Crowds, table: number, joiner: number): bool
 /**
  * Who a watcher sides with in a contest between `a` and `b`: +1 for a, −1 for b, 0 for neither.
  * Friends back friends; then a group (crowd or team) backs its own against outsiders (rule 4); otherwise
- * it's who they like and give way to more. Someone two-faced just backs whoever they give way to more.
+ * it's who they like and give way to more.
  */
 export function side(w: World, c: Crowds, watcher: number, a: number, b: number): number {
-  // Someone two-faced backs whoever has the power, not their friends or their group.
-  if (honesty(w, watcher) === 'two-faced') return Math.sign(deference(w, watcher, a) - deference(w, watcher, b));
   const fa = isFriend(w, watcher, a);
   const fb = isFriend(w, watcher, b);
   if (fa !== fb) return fa ? 1 : -1;
