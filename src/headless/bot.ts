@@ -68,7 +68,7 @@ export class Bot implements Seat {
     if (thread.length) {
       this.deep++;
       // Go on when it's not too soon; otherwise end it kindly.
-      const on = thread.find((o) => o.reply === 'tellMore' || (o.reply === 'askMore' && o.chance >= 0.5));
+      const on = thread.find((o) => o.reply === 'tellMore' || (o.reply === 'askMore' && o.result !== 'flat'));
       return on ?? thread.find((o) => o.reply === 'wrap') ?? thread[0];
     }
     if (this.style === 'quiet') return null;

@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { Rng } from '../../sim/rng';
-import { CARDS, canPlay, chance, collection, questionAbout, costOf, hearing, outcomesFor, standUpOdds, storyChoices, topics, type Ctx } from '../cards';
+import { CARDS, canPlay, collection, lands, questionAbout, costOf, hearing, outcomesFor, standUpOdds, storyChoices, topics, type Ctx } from '../cards';
 import { intimate, nextSpeaker, openConvo, play, runConvo, takeMoment } from '../convo';
 import { choose, type Intent } from '../policy';
 import { lunchTables, makesRoom, runSemester, shutOut } from '../day';
-import { BULLYING, DICE, LEVEL, MISS_UPSIDE, OPEN_UPS_PER_WEEK, STORIES_KEPT, THREAD } from '../rules';
+import { BULLYING, LEVEL, MISS_UPSIDE, OPEN_UPS_PER_WEEK, STORIES_KEPT, THREAD } from '../rules';
 import { SHIRT_PROMPTS, phrase, transcript } from '../lines';
 import { recomputeStanding, weekly } from '../school';
 import { THREADS } from '../threads.data';
@@ -13,26 +12,18 @@ import type { Convo, Play } from '../types';
 import { applyEffects, bond, createWorld, friendsOf, noEffects, respect } from '../world';
 import { addPlayer } from '../player';
 import { Semester, type Seat } from '../../play/semester';
-import { deckOf, drawMove, nextOther } from '../../play/table';
+import { deckOf, drawMove, owedTurn } from '../../play/table';
+import { hearStories, noKnowledge, noteTie } from '../../play/knowledge';
+import { playerOptions } from '../../play/options';
 import { toSave, worldOf } from '../../play/save';
 
-/**
- * A small school with no prior friendships, so every Bond starts at 0. Its dice always roll sixes, so a
- * card that rolls lands: a test that wants one to fall flat sets `dice` lower.
- */
+/** A small school with no prior friendships, so every Bond starts at 0. */
 function school(students = 12, seed = 3) {
   const w = createWorld({ students, seed });
   w.bond.fill(0);
   w.met.fill(0);
   w.threads = []; // the rules on their own; threads have their own tests
-  dice(w, 6);
   return w;
-}
-
-/** Fix the dice: every die shows `face`. Other random choices go on as usual. */
-function dice(w: ReturnType<typeof createWorld>, face: number) {
-  const int = Rng.prototype.int.bind(w.rng);
-  w.rng.int = (n: number) => (n === 6 ? face - 1 : int(n));
 }
 
 function convo(members: number[], extra: Partial<Convo> = {}): Convo {
@@ -260,24 +251,26 @@ describe('gossip', () => {
   });
 });
 
-describe('dice', () => {
-  it('gives the chance two dice plus the modifiers reach the need', () => {
-    expect(chance({ need: 7, mods: [] })).toBe(21 / 36);
-    expect(chance({ need: 7, mods: [{ why: 'a', d: 1 }] })).toBe(26 / 36);
-    expect(chance({ need: 7, mods: [{ why: 'a', d: -2 }] })).toBe(10 / 36);
+describe('landing or falling flat', () => {
+  it('lands when what helps outweighs what hurts, with no luck in it', () => {
+    expect(lands({ mods: [] })).toBe(true);
+    expect(lands({ mods: [{ why: 'a', d: 1 }, { why: 'b', d: -1 }] })).toBe(true);
+    expect(lands({ mods: [{ why: 'a', d: 1 }, { why: 'b', d: -2 }] })).toBe(false);
   });
 
-  it('rolls for everyone, and a put-down can fall flat: it still hurts, and the bully looks mean', () => {
+  it('has a put-down fall flat with the victim’s friends there: it still hurts, and the bully looks mean', () => {
     const w = school();
-    set(w, 1, 2, LEVEL.friends); // the victim's friend is watching: −2
+    set(w, 1, 2, LEVEL.friends); // the victim's friend is watching
+    w.standing[0] = w.standing[1] = 3;
+    w.people[1].personality.N = 0;
     const c = convo([0, 1, 2, 3]);
     const check = CARDS.putdown.check!({ w, c, me: 0, last: null }, 1, '')!;
-    expect(check.mods).toContainEqual({ why: 'their friends are here', d: -2 });
+    expect(check.mods).toContainEqual(expect.objectContaining({ why: 'their friends are here', d: -2 }));
+    expect(lands(check)).toBe(false);
     set(w, 0, 1, 0);
     const before = respect(w, 3, 0);
-    dice(w, 1);
     play(w, c, 0, 'putdown', 1);
-    expect(c.plays[0].roll).toMatchObject({ dice: [1, 1], landed: false });
+    expect(c.plays[0].success).toBe(false);
     expect(bond(w, 0, 1)).toBe(BULLYING.flatVictimBond);
     expect(respect(w, 3, 0)).toBe(before + BULLYING.flatRespect);
   });
@@ -298,6 +291,87 @@ describe('questions', () => {
     // Asked once: the next question is an ordinary one, and costs what questions cost.
     expect(questionAbout(ctx(), 1)).toBeNull();
     expect(costOf(ctx(), 'ask', 1)).toBe(CARDS.ask.cost);
+  });
+});
+
+describe('following on', () => {
+  it('offers ways to follow on from what someone just said, not only ways to change the subject', () => {
+    const w = school();
+    w.playerId = 0;
+    const s = openConvo(w, [0, 1, 2], [], 10);
+    const hobby = topics(w, 1).find((k) => k.startsWith('talk:'))!;
+    play(w, s.c, 1, hobby, 0);
+    const toThem = playerOptions(w, s, (id) => `${id}`).filter((o) => o.target === 1);
+    const follow = toThem.filter((o) => o.follows).map((o) => o.key);
+    expect(follow).toEqual(expect.arrayContaining(['ask', 'compliment', 'respond']));
+    expect(toThem.some((o) => !o.follows)).toBe(true);
+  });
+});
+
+describe('the fog of war', () => {
+  it('learns personalities only from people you’ve been in a conversation with, and picks up popularity and ties', async () => {
+    const w = createWorld({ students: 60, seed: 5 });
+    const pid = addPlayer(w, { first: 'Sam', last: 'Player', gender: 'girl', best: 'arts', interests: ['basketball'], opinions: [{ topic: 4, stance: 1 }], traits: [], look: 'plain', prompt: false }).id;
+    const sem = new Semester(w, pid, 'table');
+    const together = new Set<number>();
+    const s: Seat = {
+      // The biggest group: you learn about people by watching them with others.
+      choose: async (_t, _q, groups) => [...groups].sort((a, b) => b.length - a.length)[0] ?? null,
+      notice: async () => {},
+      evening: async () => 'rest',
+      move: async (v, options) => {
+        for (const m of v.s.c.members) together.add(m);
+        return options[0] ?? null;
+      },
+      listen: async () => 'listen',
+      ended: async (v) => {
+        for (const m of v.s.c.members) together.add(m);
+      },
+      recap: async () => {},
+    };
+    sem.seat = s;
+    // Two weeks: at first the people around you are mostly strangers to each other too.
+    for (let d = 0; d < 14; d++) await sem.day();
+    const k = sem.known;
+    expect(k.personality.size).toBeGreaterThan(0);
+    expect(k.popularity.size).toBeGreaterThan(0);
+    expect(k.ties.size).toBeGreaterThan(0);
+    for (const id of k.personality) expect(together.has(id), `${id}`).toBe(true);
+    expect(w.people.filter((p) => p.id !== pid && !together.has(p.id)).some((p) => k.personality.has(p.id))).toBe(false);
+  });
+
+  it('hears who gets on with whom from gossip, rumors included, but trusts what it saw', () => {
+    const k = noKnowledge();
+    const w = school();
+    w.playerId = 0;
+    w.stories.push({ id: 0, kind: 'couple', actor: 1, target: 2, day: 3, true: true, mean: false });
+    w.stories.push({ id: 1, kind: 'putdown', actor: 3, target: 4, day: 3, true: true, mean: true });
+    for (const sid of [0, 1]) w.people[0].stories.add(sid);
+    noteTie(k, 3, 4, { bond: 5, day: 1, how: 'saw' });
+    hearStories(w, k, 0);
+    expect(k.ties.get(1)?.get(2)).toMatchObject({ how: 'heard' });
+    expect(k.ties.get(1)!.get(2)!.bond).toBeGreaterThanOrEqual(LEVEL.friends);
+    expect(k.ties.get(4)?.get(3)).toMatchObject({ how: 'heard' });
+    expect(k.ties.get(3)?.get(4)).toEqual({ bond: 5, day: 1, how: 'saw' });
+  });
+
+  it('says a card depends on what you don’t know yet, and what will happen once you know', () => {
+    const w = school();
+    w.playerId = 0;
+    const s = openConvo(w, [0, 1, 2], [], 10);
+    const k = noKnowledge();
+    const putdown = () => playerOptions(w, s, (id) => `${id}`, k).find((o) => o.key === 'putdown' && o.target === 1)!;
+    const blind = putdown();
+    expect([...new Set(blind.unknown.map((d) => d.on))].sort()).toEqual(['friends', 'personality', 'popularity']);
+    expect(blind.result).toBe('depends');
+    expect(blind.effect).toContain('Depends on');
+    // Knowing their popularity and how the other person there feels about them: you know what happens.
+    k.popularity.set(1, { stars: w.standing[1], day: w.day });
+    k.personality.add(1);
+    noteTie(k, 2, 1, { bond: 0, day: w.day, how: 'saw' });
+    const seen = putdown();
+    expect(seen.unknown).toEqual([]);
+    expect(seen.result).toBe(lands(CARDS.putdown.check!({ w, c: s.c, me: 0, last: null }, 1, '')!) ? 'lands' : 'flat');
   });
 });
 
@@ -356,7 +430,23 @@ describe('energy', () => {
 });
 
 describe('the table rules', () => {
-  it('has others answer what they were asked, draw from a deck that shows who they are, and never roll', () => {
+  it('has a bully put down the least popular person there, not the one they like most', () => {
+    const w = school();
+    w.playerId = 0;
+    w.people[1].personality.A = -1;
+    w.people[1].personality.statusDrive = 2;
+    for (const [id, stars] of [[0, 3], [1, 5], [2, 1], [3, 4]]) w.standing[id] = stars;
+    set(w, 1, 3, 6); // they like 3 most
+    const s = openConvo(w, [0, 1, 2, 3], [], 10);
+    const putdowns = new Set<number>();
+    for (let i = 0; i < 400; i++) {
+      const move = drawMove(w, s, 1);
+      if (move.key === 'putdown') putdowns.add(move.target);
+    }
+    expect([...putdowns]).toEqual([2]);
+  });
+
+  it('has others answer what they were asked, and draw from a deck that shows who they are', () => {
     const w = school();
     w.playerId = 0;
     w.people[1].personality.A = -1;
@@ -364,16 +454,10 @@ describe('the table rules', () => {
     // An edgy, status-hungry student carries a put-down, and an extra tease.
     expect(deckOf(w, 1)).toContainEqual(['putdown', 1]);
     expect(deckOf(w, 1)).toContainEqual(['tease', 2]);
-    const s = openConvo(w, [0, 1, 2], [], 10, { playerRollsOnly: true });
+    const s = openConvo(w, [0, 1, 2], [], 10);
     play(w, s.c, 0, 'ask', 1);
-    expect(nextOther(w, s, -1)).toBe(1);
+    expect(owedTurn(w, s)).toBe(1);
     expect(drawMove(w, s, 1)).toMatchObject({ key: 'respond', target: 0 });
-    // Their cards that would roll just land, even on the worst dice.
-    dice(w, 1);
-    set(w, 2, 0, 0);
-    play(w, s.c, 2, 'compliment', 0);
-    expect(s.c.plays.at(-1)).toMatchObject({ success: true });
-    expect(s.c.plays.at(-1)?.roll).toBeUndefined();
   });
 });
 
@@ -383,6 +467,10 @@ describe('bullying', () => {
     for (const [a, b] of [[0, 2], [0, 3], [1, 3]]) set(w, a, b, LEVEL.friends);
     set(w, 0, 1, 3);
     set(w, 0, 4, 3);
+    // More popular than the victim, so it lands even with the victim's friend watching.
+    w.standing[0] = 4;
+    w.standing[1] = 2;
+    w.people[1].personality.N = 0;
     play(w, convo([0, 1, 2, 3, 4]), 0, 'putdown', 1);
     expect(bond(w, 0, 1)).toBe(-1);
     expect(bond(w, 0, 2)).toBe(LEVEL.friends + 1);
@@ -500,7 +588,7 @@ describe('what people say', () => {
     expect(CARDS.respond.targets({ w, c, me: 1, last: c.plays[2] }, '')).toEqual([]);
   });
 
-  it('has real conversations with no holes or repeats, without rolling the dice', () => {
+  it('has real conversations with no holes or repeats, without the words changing what happens', () => {
     const w = createWorld({ students: 60, seed: 4 });
     runSemester(w, 3);
     for (let i = 0; i < 80; i++) {
@@ -651,10 +739,10 @@ describe('threads', () => {
     const { w, c } = started(0);
     goOn(w, c, 2);
     set(w, 0, 1, THREAD.needsBond[3] - 1);
-    // Not close enough: −3 on the roll, so even sixes need luck. Low dice fall flat.
+    // Not close enough: −3, more than asking can make up for, so it falls flat.
     const check = CARDS.respond.check!({ w, c, me: 1, last: c.plays.at(-1) ?? null }, 0, '')!;
-    expect(check.mods).toContainEqual(expect.objectContaining({ d: DICE.tooSoon }));
-    dice(w, 1);
+    expect(check.mods).toContainEqual(expect.objectContaining({ d: -3 }));
+    expect(lands(check)).toBe(false);
     play(w, c, 1, 'respond', 0);
     expect(c.plays.at(-1)?.thread?.move).toBe('tooSoon');
     expect(transcript(c).at(-1)?.answer?.text).toBe('not yet 3');
@@ -722,6 +810,7 @@ describe('threads', () => {
   it('starts from a question, with the person asked as the owner', () => {
     const w = school();
     w.threads = [{ ...thread, entry: { card: 'ask', question: 'How’s it going?' } }];
+    w.people[0].personality.A = 0; // not edgy, so the question lands
     const c = convo([0, 1]);
     play(w, c, 1, 'ask', 0);
     play(w, c, 0, 'respond', 1);

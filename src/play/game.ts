@@ -13,13 +13,12 @@ import { shutOut, type EveningCard } from '../cards/day';
 import { SHIRT_PROMPTS, transcript } from '../cards/lines';
 import { addPlayer, type PlayerProfile } from '../cards/player';
 import { BOND_MAX, BOND_MIN, CASUAL_CAP, LEVEL } from '../cards/rules';
-import type { Person, Roll, World } from '../cards/types';
+import type { Person, World } from '../cards/types';
 import { bond, createWorld, friendsOf, respect } from '../cards/world';
 import { byCard, type Option } from './options';
 import { GOAL, Semester, WEEKS, levelName, type Change, type Choice, type EveningOption, type Scene, type Seat, type NpcRules, type TalkView, type Topic, type WeekRecap } from './semester';
-import { deckOdds } from './table';
+import { PERSONALITY_MEANS, personalityWord, tiesOf } from './knowledge';
 import { clearSave, saveGame, saveToday, worldOf, type Logged, type Save, type Today } from './save';
-import { cardTitle, shortTitle } from './cardText';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -31,10 +30,10 @@ function feeling(b: number): { like: number; tone: KnownTone } {
   return { like: (b - BOND_MIN) / (BOND_MAX - BOND_MIN), tone: b >= LEVEL.friendly ? 'friend' : b <= LEVEL.cool ? 'cool' : 'neutral' };
 }
 
-/** The same, as a bar on someone's card. */
-function likeBar(b: number): HTMLElement {
+/** The same, as a bar: along the top of someone's card (`like-top`), or on its own. */
+function likeBar(b: number, place = ''): HTMLElement {
   const { like, tone } = feeling(b);
-  return h('div', { class: 'like-bar', title: `How much they like you: ${levelName(b)} (♥${b})` }, h('span', { class: `like-fill ${tone}`, style: `width:${Math.round(like * 100)}%` }));
+  return h('div', { class: `like-bar ${place}`, title: `How much they like you: ${levelName(b)} (♥${b})` }, h('span', { class: `like-fill ${tone}`, style: `width:${Math.round(like * 100)}%` }));
 }
 
 /** How a game starts: a new student, or carrying on a saved game. */
@@ -51,6 +50,9 @@ export class CardGame implements Seat {
   private replay: Logged[] = [];
   /** The cafeteria's tables and the hallway's groups today, as the 3D school shows them: clicking one shows who's there. */
   private lunchTables: number[][] = [];
+  /** Who the player is talking to in a conversation (chosen at the top), and how to change it on this turn. */
+  private talkingTo = -1;
+  private picking: { to: number; pick: (id: number) => void } | null = null;
   private hallwayGroups: number[][] = [];
   private modal = h('div', { class: 'modal hidden' });
 
@@ -234,49 +236,58 @@ export class CardGame implements Seat {
   }
 
   private askMove(v: TalkView, options: Option[]): Promise<Choice | 'leave'> {
-    const last = v.s.c.plays.at(-1);
-    const groups = byCard(options);
-    const replies = groups.filter((g) => g[0].reply);
-    const rest = groups.filter((g) => !g[0].reply);
+    const c = v.s.c;
+    const last = c.plays.at(-1);
+    const others = c.members.filter((m) => m !== this.pid);
+    // Who you're talking to: whoever spoke last, if someone has; otherwise whoever you were talking to.
+    let to = last && last.actor !== this.pid && others.includes(last.actor) ? last.actor : others.includes(this.talkingTo) ? this.talkingTo : others[0];
+    const lastSpeaker = last && last.actor !== this.pid ? last.actor : -1;
     return new Promise((resolve) => {
-      const owner = v.s.c.thread ? this.name(v.s.c.thread.owner) : '';
-      this.showTalk(
-        v,
-        h(
-          'div',
-          { class: 'hands' },
-          replies.length
-            ? h(
-                'div',
-                { class: 'hand-section' },
-                h('div', { class: 'hand-head' }, h('b', null, `${owner} is telling you something. What do you say back?`)),
-                h('div', { class: 'hand' }, ...replies.map((g) => this.card(g, last?.actor, resolve))),
-              )
-            : null,
-          rest.length
-            ? h('div', { class: 'hand-section' }, replies.length ? h('div', { class: 'hand-head' }, h('b', null, 'Or say something else')) : null, h('div', { class: 'hand' }, ...rest.map((g) => this.card(g, last?.actor, resolve))))
-            : null,
-        ),
-        h(
-          'div',
-          { class: 'row' },
-          replies.length && !rest.length ? null : h('button', { class: 'small-btn', onclick: () => resolve(null) }, 'Stay quiet'),
-          h('button', { class: 'small-btn', onclick: () => resolve('leave') }, 'Leave'),
-          h('span', { class: 'muted small' }, 'Tap ? on a card to turn it over and see how it works.'),
-        ),
-      );
-      this.talkTips(v, replies.length > 0, rest.length > 0, options.some((o) => o.check));
+      const draw = () => {
+        this.talkingTo = to;
+        // One card per move, said to whoever you're talking to (or to everyone); cards that can't be said
+        // to them aren't shown. Replies to a story are always to whoever is telling it.
+        const cards = byCard(options).flatMap((g) => {
+          const o = g[0].reply ? g[0] : (g.find((x) => x.target === to) ?? (g[0].target < 0 ? g[0] : undefined));
+          return o ? [o] : [];
+        });
+        const replies = cards.filter((o) => o.reply);
+        const followOns = lastSpeaker >= 0 ? cards.filter((o) => !o.reply && o.follows) : [];
+        const rest = cards.filter((o) => !o.reply && !followOns.includes(o));
+        const section = (head: string | null, list: Option[]) =>
+          list.length ? h('div', { class: 'hand-section' }, head ? h('div', { class: 'hand-head' }, h('b', null, head)) : null, h('div', { class: 'hand' }, ...list.map((o) => this.card(o, resolve)))) : null;
+        const owner = c.thread ? this.name(c.thread.owner) : '';
+        this.picking = { to, pick: (id) => ((to = id), draw()) };
+        this.showTalk(
+          v,
+          h(
+            'div',
+            { class: 'hands' },
+            section(`${owner} is telling you something. What do you say back?`, replies),
+            section(lastSpeaker >= 0 ? `Follow on from what ${this.name(lastSpeaker)} said` : null, followOns),
+            section(replies.length || followOns.length ? 'Or change the subject' : null, rest),
+          ),
+          h(
+            'div',
+            { class: 'row' },
+            h('span', { class: 'talking-to' }, h('b', null, `Talking to ${this.name(to)}`), others.length > 1 ? ' · click someone above to talk to them instead' : ''),
+            replies.length && !rest.length ? null : h('button', { class: 'small-btn', onclick: () => resolve(null) }, 'Stay quiet'),
+            h('button', { class: 'small-btn', onclick: () => resolve('leave') }, 'Leave'),
+          ),
+        );
+        this.talkTips(v, replies.length > 0, rest.length > 0);
+      };
+      draw();
     });
   }
 
   /**
-   * One card: its cost, its name, who to say it to (a button for each, starting on whoever spoke last),
-   * the words, and exactly what it does. The ? turns it over to explain how it works and when to play it.
+   * One card: its cost, its name, the words, and what it does (or, if that depends on things you don't
+   * know yet, both ways it could go). The ? turns it over to explain how it works and when to play it.
    */
-  private card(group: Option[], lastSpeaker: number | undefined, play: (o: Option) => void): HTMLElement {
-    let pick = group.find((o) => o.target === lastSpeaker) ?? group[0];
+  private card(o: Option, play: (o: Option) => void): HTMLElement {
     let flipped = false;
-    const el = h('div', { class: `card${pick.reply ? ' reply' : ''}` });
+    const el = h('div', { class: `card${o.reply ? ' reply' : ''}${o.result === 'flat' ? ' flat' : ''}` });
     el.setAttribute('role', 'button');
     const flip = (e: Event) => {
       e.stopPropagation();
@@ -286,37 +297,21 @@ export class CardGame implements Seat {
     const draw = () => {
       el.classList.toggle('flipped', flipped);
       const head = [
-        h('span', { class: `card-cost${pick.cost ? '' : ' free'}` }, pick.cost ? '⚡'.repeat(pick.cost) : 'free'),
+        h('span', { class: `card-cost${o.cost ? '' : ' free'}` }, o.cost ? '⚡'.repeat(o.cost) : 'free'),
         h('button', { class: 'card-flip', title: flipped ? 'Turn back' : 'How it works', onclick: flip }, flipped ? '↩' : '?'),
-        h('div', { class: 'card-title' }, pick.title),
+        h('div', { class: 'card-title' }, o.title),
       ];
-      if (flipped) return fill(el, ...head, h('div', { class: 'card-help-how' }, pick.help.how), h('div', { class: 'card-help-when' }, h('b', null, 'When: '), pick.help.when));
-      fill(
-        el,
-        ...head,
-        group.length > 1
-          ? h(
-              'div',
-              { class: 'targets' },
-              ...group.map((o) => h('button', { class: `target${o === pick ? ' on' : ''}`, onclick: (e: Event) => (e.stopPropagation(), (pick = o), draw()) }, this.name(o.target))),
-            )
-          : pick.target >= 0 && !pick.reply
-            ? h('div', { class: 'targets' }, h('span', { class: 'target on' }, this.name(pick.target)))
-            : null,
-        h('div', { class: 'card-line' }, `“${pick.line.text}”`),
-        pick.check ? this.checkLine(pick) : null,
-        h('div', { class: 'card-blurb' }, pick.effect),
-      );
+      if (flipped) return fill(el, ...head, h('div', { class: 'card-help-how' }, o.help.how), h('div', { class: 'card-help-when' }, h('b', null, 'When: '), o.help.when));
+      fill(el, ...head, h('div', { class: 'card-line' }, `“${o.line.text}”`), h('div', { class: `card-blurb${o.result === 'depends' ? ' depends' : ''}` }, o.effect));
     };
     draw();
-    el.onclick = () => (flipped ? ((flipped = false), draw()) : play(pick));
+    el.onclick = () => (flipped ? ((flipped = false), draw()) : play(o));
     return el;
   }
 
   /** The coach's tips for what's on screen in a conversation, the first time each comes up. */
-  private talkTips(v: TalkView, replies: boolean, cards: boolean, dice: boolean) {
+  private talkTips(v: TalkView, replies: boolean, cards: boolean) {
     if (cards) this.coach.tip('talking');
-    if (dice) this.coach.tip('dice');
     if (replies) this.coach.tip('thread');
     if (v.lessons.size) this.coach.tip('lesson');
     if (v.s.c.private) this.coach.tip('alone');
@@ -500,8 +495,7 @@ export class CardGame implements Seat {
     const pid = this.pid;
     const who = (id: number) => (id === pid ? 'You' : this.name(id));
     const lines = transcript(v.s.c).flatMap((sp, i) => {
-      const roll = v.s.c.plays[i]?.roll;
-      const out = [h('div', { class: `line${sp.speaker === pid ? ' mine' : ''}` }, h('span', { class: 'speaker' }, who(sp.speaker)), sp.text, roll ? this.rollChip(roll) : null, this.chips(v.changes.get(i)))];
+      const out = [h('div', { class: `line${sp.speaker === pid ? ' mine' : ''}` }, h('span', { class: 'speaker' }, who(sp.speaker)), sp.text, this.chips(v.changes.get(i)))];
       if (sp.answer) out.push(h('div', { class: 'line' }, h('span', { class: 'speaker' }, who(sp.answer.speaker)), sp.answer.text));
       const lesson = v.lessons.get(i);
       if (lesson) out.push(h('div', { class: 'line lesson' }, `💡 ${lesson}`));
@@ -514,7 +508,10 @@ export class CardGame implements Seat {
       ...lines,
       v.note ? h('div', { class: 'line system' }, v.note) : null,
     );
-    const people = h('div', { class: 'people-cards' }, ...v.s.c.members.filter((m) => m !== pid).map((m) => this.personCard(m)));
+    // On your turn, clicking someone chooses who you're talking to.
+    const picking = this.picking;
+    this.picking = null;
+    const people = h('div', { class: 'people-cards' }, ...v.s.c.members.filter((m) => m !== pid).map((m) => this.personCard(m, picking ? { selected: m === picking.to, select: () => picking.pick(m) } : undefined)));
     this.showPanel(v.title, people, transcriptEl, ...below);
     this.panel.classList.add('talking');
     transcriptEl.scrollTop = transcriptEl.scrollHeight;
@@ -524,75 +521,117 @@ export class CardGame implements Seat {
    * Someone at the table, as far as the player knows them: what anyone can see (their style and shirt),
    * how you get on once you've met, and what you've heard them say they love.
    */
-  private personCard(id: number): HTMLElement {
+  /**
+   * Someone at the table, as far as the player knows them (the fog of war): what anyone can see (their
+   * style and shirt); their personality once you've heard them talk; their popularity once you've seen
+   * how others treat them; how they feel about you once you've met. Clicking it shows everything you know.
+   */
+  private personCard(id: number, pick?: { selected: boolean; select: () => void }): HTMLElement {
     const w = this.w;
     const p = w.people[id];
+    const k = this.sem.known;
     const met = !!w.met[this.pid * w.n + id];
     const b = bond(w, this.pid, id);
     const r = respect(w, id, this.pid);
     const shirt = p.shirt.prompt ? SHIRT_PROMPTS[p.look].name : '';
     const into = this.sem.heardFrom(id);
-    return h(
+    const word = k.personality.has(id) ? personalityWord(p) : null;
+    const pop = k.popularity.get(id);
+    const info = h('button', { class: 'person-more', title: 'What you know about them', onclick: (e: Event) => (e.stopPropagation(), this.showKnown(id)) }, 'ⓘ');
+    const el = h(
       'div',
-      { class: 'person-card' },
+      { class: `person-card${pick?.selected ? ' selected' : ''}`, title: pick ? 'Talk to them' : 'What you know about them' },
+      // How much they like you, along the top: once you've met.
+      met ? likeBar(b, 'like-top') : null,
+      info,
       h(
         'div',
         { class: 'person-info' },
-        h('div', { class: 'person-name' }, this.name(id)),
-        h('div', { class: 'small', title: 'Popularity: where they rank in the school, from ⭐ (the least popular fifth) to ⭐⭐⭐⭐⭐ (the most popular fifth)' }, `Popularity ${'⭐'.repeat(w.standing[id])}`),
+        h('div', { class: 'person-name' }, this.name(id), word ? h('span', { class: 'personality', title: PERSONALITY_MEANS[word] }, ` · ${word}`) : null),
+        h(
+          'div',
+          { class: 'small', title: 'Popularity: where they rank in the school, from ⭐ (the least popular fifth) to ⭐⭐⭐⭐⭐ (the most popular fifth)' },
+          pop ? `Popularity ${'⭐'.repeat(pop.stars)}` : h('span', { class: 'muted' }, 'Popularity ?'),
+        ),
         h('div', { class: 'small' }, lookWord(p.look, LOOK_WORDS[p.look][0].toUpperCase() + LOOK_WORDS[p.look].slice(1)), shirt ? ` · ${shirt}` : ''),
         met ? h('div', { class: 'small' }, `${levelName(b)} ♥${b} · respects you ★${r}`) : h('div', { class: 'small muted' }, 'You haven’t talked yet'),
-        met ? likeBar(b) : null,
         into.length ? h('div', { class: 'small' }, `Into: ${into.join(', ')}`) : null,
         b === CASUAL_CAP ? h('div', { class: 'small hint' }, 'Stuck at ♥7: Friends need time one-on-one. Invite them to hang out.') : null,
-        this.sem.npcs === 'table' ? this.likely(id) : null,
       ),
     );
+    el.setAttribute('role', 'button');
+    el.onclick = () => (pick ? pick.select() : this.showKnown(id));
+    return el;
   }
 
-  /** What a dice card needs, and why: "🎲 7+ · you dress alike +1 · about 7 in 10". */
-  private checkLine(o: Option): HTMLElement {
-    const check = o.check!;
-    const signed = (d: number) => (d > 0 ? `+${d}` : `${d}`);
-    return h(
-      'div',
-      { class: 'card-check' },
-      h('div', null, h('b', null, `🎲 Roll ${check.need} or more on two dice`)),
-      ...check.mods.map((m) => h('div', { class: m.d > 0 ? 'mod up' : 'mod down' }, `${signed(m.d)} ${m.why}`)),
-      h('div', { class: 'odds' }, `Chance: about ${Math.round(o.chance * 10)} in 10`),
+  /** When something was found out, in words: "today", "Tuesday", or "Tuesday of week 2". */
+  private when(day: number): string {
+    const w = this.w;
+    if (day === w.day) return 'today';
+    return Math.floor(day / 7) === Math.floor(w.day / 7) ? DAYS[day % 7] : `${DAYS[day % 7]} of week ${Math.floor(day / 7) + 1}`;
+  }
+
+  /** Everything the player knows about someone, with a graph of who they get on with, as far as they've seen. */
+  private showKnown(id: number) {
+    const w = this.w;
+    const p = w.people[id];
+    const k = this.sem.known;
+    const met = !!w.met[this.pid * w.n + id];
+    const word = k.personality.has(id) ? personalityWord(p) : null;
+    const pop = k.popularity.get(id);
+    const ties = tiesOf(k, id).slice(0, 10);
+    const tone = (b: number) => (b >= LEVEL.friendly ? 'friend' : b <= LEVEL.cool ? 'cool' : 'neutral');
+    // How one feels about another, said of "they" (they like…) or of someone else (Maya likes…).
+    const feel = (b: number, they: boolean) =>
+      b >= LEVEL.friends ? (they ? 'are friends with' : 'is friends with')
+      : b >= LEVEL.friendly ? (they ? 'like' : 'likes')
+      : b <= LEVEL.enemies ? 'can’t stand'
+      : b <= LEVEL.cool ? (they ? 'don’t like' : 'doesn’t like')
+      : (they ? 'know' : 'knows');
+    const lines = ties.map(({ other, from, to }) => {
+      const t = from ?? to!;
+      const how = t.how === 'heard' ? `heard as gossip, ${this.when(t.day)}` : `saw ${this.when(t.day)}`;
+      const said = from ? `They ${feel(from.bond, true)} ${this.name(other)}` : `${this.name(other)} ${feel(to!.bond, false)} them`;
+      return h('li', null, h('span', { class: `tie ${tone(t.bond)}` }, '●'), ` ${said} `, h('span', { class: 'muted small' }, `(${how})`));
+    });
+    this.showModal(
+      h('h2', null, this.name(id), word ? h('span', { class: 'personality' }, ` · ${word}`) : null),
+      h('p', { class: 'small' }, lookWord(p.look, LOOK_WORDS[p.look]), p.shirt.prompt ? `, in ${SHIRT_PROMPTS[p.look].name}` : ''),
+      h('p', null, word ? `${word[0].toUpperCase()}${word.slice(1)}: ${PERSONALITY_MEANS[word]}` : h('span', { class: 'muted' }, 'You haven’t heard them talk yet, so you don’t know what they’re like.')),
+      h('p', null, pop ? `Popularity ${'⭐'.repeat(pop.stars)} (as of ${this.when(pop.day)})` : h('span', { class: 'muted' }, 'Popularity: you haven’t seen how others treat them yet.')),
+      met ? h('div', null, h('p', null, `How they feel about you: ${levelName(bond(w, this.pid, id))} ♥${bond(w, this.pid, id)}`), likeBar(bond(w, this.pid, id))) : h('p', { class: 'muted' }, 'You haven’t talked yet.'),
+      this.sem.heardFrom(id).length ? h('p', null, `Into: ${this.sem.heardFrom(id).join(', ')}`) : null,
+      h('h3', null, 'Who they get on with'),
+      ties.length ? this.tieGraph(id, ties.map((t) => ({ other: t.other, bond: (t.from ?? t.to!).bond, heard: (t.from ?? t.to!).how === 'heard' }))) : null,
+      ties.length ? h('ul', { class: 'ties' }, ...lines) : h('p', { class: 'muted' }, 'Nothing yet. Watch who they talk to, and listen to gossip.'),
+      h('button', { class: 'big', onclick: () => this.hideModal() }, 'Close'),
     );
   }
 
-  /** A roll as it happened: the two dice, the modifiers, and whether it reached the need. */
-  private rollChip(roll: Roll): HTMLElement {
-    const mod = roll.check.mods.reduce((t, m) => t + m.d, 0);
-    const total = roll.dice[0] + roll.dice[1] + mod;
-    const parts = `${roll.dice[0]}+${roll.dice[1]}${mod ? (mod > 0 ? `+${mod}` : `${mod}`) : ''}`;
-    return h('span', { class: `roll ${roll.landed ? 'landed' : 'flat'}`, title: roll.check.mods.map((m) => `${m.why} ${m.d > 0 ? '+' : ''}${m.d}`).join(', ') }, ` 🎲 ${parts} = ${total} ${roll.landed ? '✓' : `✗ (needed ${roll.check.need})`}`);
-  }
-
-  /**
-   * What someone is likely to say on their turn (table rules): one line per card in their deck, most
-   * likely first, each with a bar for its chance. The likeliest four show; the rest open on a click.
-   */
-  private likely(id: number): HTMLElement {
-    const odds = deckOdds(this.w, id);
-    const row = (d: (typeof odds)[number]) =>
-      h(
-        'div',
-        { class: 'likely-row' },
-        h('span', { class: 'likely-name', title: cardTitle(d.key, null) }, shortTitle(d.key)),
-        h('span', { class: 'likely-bar' }, h('span', { class: 'likely-fill', style: `width:${Math.round(d.share * 100)}%` })),
-        h('span', { class: 'likely-share' }, `${Math.round(d.share * 100)}%`),
-      );
-    // The likeliest few; the rest open on a click, so the card stays short.
-    const SHOWN = 4;
-    const el = h('div', { class: 'likely' }, h('div', { class: 'small muted' }, 'Likely to:'), ...odds.slice(0, SHOWN).map(row));
-    if (odds.length > SHOWN) {
-      const more = h('button', { class: 'likely-more', onclick: () => more.replaceWith(...odds.slice(SHOWN).map(row)) }, `+${odds.length - SHOWN} more`);
-      el.append(more);
-    }
-    return el;
+  /** A little picture of someone's ties: them in the middle, the people around them, a colored line for each. */
+  private tieGraph(id: number, ties: { other: number; bond: number; heard: boolean }[]): SVGSVGElement {
+    const ns = 'http://www.w3.org/2000/svg';
+    const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, text?: string) => {
+      const e = document.createElementNS(ns, tag);
+      for (const [a, v] of Object.entries(attrs)) e.setAttribute(a, String(v));
+      if (text) e.textContent = text;
+      return e;
+    };
+    const size = 300;
+    const c = size / 2;
+    const svg = el('svg', { viewBox: `0 0 ${size} ${size}`, width: size, height: size, class: 'tie-graph' });
+    const color = (b: number) => (b >= LEVEL.friendly ? '#2f9e6e' : b <= LEVEL.cool ? '#d9483b' : '#e8912d');
+    ties.forEach((t, i) => {
+      const a = (i / ties.length) * Math.PI * 2 - Math.PI / 2;
+      const x = c + Math.cos(a) * 110;
+      const y = c + Math.sin(a) * 110;
+      svg.append(el('line', { x1: c, y1: c, x2: x, y2: y, stroke: color(t.bond), 'stroke-width': 4, 'stroke-dasharray': t.heard ? '6 5' : '' }));
+      svg.append(el('circle', { cx: x, cy: y, r: 6, fill: color(t.bond) }));
+      svg.append(el('text', { x, y: y + (y < c ? -10 : 18), 'text-anchor': 'middle', 'font-size': 12 }, this.name(t.other)));
+    });
+    svg.append(el('circle', { cx: c, cy: c, r: 10, fill: '#1d2433' }));
+    svg.append(el('text', { x: c, y: c + 26, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 'bold' }, this.name(id)));
+    return svg;
   }
 
   private chips(changes: Change[] | undefined): HTMLElement | null {

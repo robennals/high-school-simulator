@@ -14,7 +14,7 @@ import { cardTitle } from './cardText';
 const SKILL_EXTRA: Record<Ability, string> = {
   athletics: '',
   academics: 'Modifier too: homework counts double.',
-  humor: 'Modifier too: your jokes land 4 times in 6, not 2.',
+  humor: 'Modifier too: your jokes land, even with strangers.',
   arts: '',
   style: 'Modifier too: ♥+1 more when you meet someone.',
   tech: '',

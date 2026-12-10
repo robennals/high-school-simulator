@@ -10,8 +10,8 @@
  * - **A line that needs a particular answer carries its replies** (REPLIES).
  *
  * Inside a thread (threads.ts) the words are the thread's own, and the owner's reaction is the answer.
- * A line isn't repeated in a conversation until its pool runs out, and picking one never rolls the
- * world's dice, so words can't change what happens.
+ * A line isn't repeated in a conversation until its pool runs out, and picking one never uses the
+ * world's random numbers, so words can't change what happens.
  *
  * Placeholders: {name} the person spoken to; {topic}, {is} an opinion's topic and its verb; {hobby};
  * {mine} something the speaker loves; {theirs} something the person spoken to loves.
@@ -37,6 +37,8 @@ export interface Spoken {
   /** The templates the lead was picked from (so it isn't repeated). */
   leadTemplates?: string[];
   text: string;
+  /** Whether it follows on from what was just said, rather than changing the subject. */
+  follows: boolean;
   /** A card settled on the spot (invite, ask out) gets its answer straight away. */
   answer?: { speaker: number; text: string };
 }
@@ -435,7 +437,6 @@ function moveFor(w: World, before: readonly Play[], said: readonly Spoken[], p: 
     case 'ask': {
       // A question about their shirt's prompt, or something you know they love, is that question.
       if (p.about === 'shirt') return changes(Object.keys(SHIRT_PROMPTS[w.people[p.target].look].ask));
-      if (p.about === 'love' && favorite(w, p.target)) return changes(ASK.known);
       if (askedMe && prev.actor === p.target && CAN_ASK_BACK.has(said[before.length - 1]?.template ?? '')) return follows(ASK.back);
       // A follow-up, once: after that it's a new question.
       const followUp =
@@ -447,6 +448,8 @@ function moveFor(w: World, before: readonly Play[], said: readonly Spoken[], p: 
         : theirs?.card === 'story' ? ASK.afterStory
         : null;
       if (followUp?.some((t) => !said.some((s) => s.template === t))) return follows(followUp);
+      // Otherwise, something you know they love.
+      if (p.about === 'love' && favorite(w, p.target)) return changes(ASK.known);
       const b = bond(w, p.actor, p.target);
       const questions = b >= LEVEL.friends ? ASK.friend : b >= LEVEL.friendly ? ASK.acquainted : ASK.stranger;
       // Don't ask what someone's into when they've just been telling you.
@@ -672,7 +675,7 @@ export function phrase(w: World, c: Convo, before: readonly Play[], said: readon
     words = followedBy(leads[i], words, start);
     start = leadTemplates[i];
   }
-  const spoken: Spoken = { speaker: p.actor, template, text: sentenceCase(words) };
+  const spoken: Spoken = { speaker: p.actor, template, text: sentenceCase(words), follows: move.follows };
   if (leads.length) {
     spoken.lead = leads.join(' ');
     spoken.leadTemplates = leadTemplates;

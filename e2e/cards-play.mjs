@@ -115,6 +115,15 @@ while (dayCount <= days && steps < 4000) {
     continue;
   }
   const cards = await page.$$('.panel .hand .card:not([disabled])');
+  // Once some days in, open what you know about someone at the table.
+  if (cards.length && dayCount >= 3 && !shots.has('known') && (await page.$('.panel .people-cards .person-card:has(.personality) .person-more'))) {
+    await page.click('.panel .people-cards .person-card:has(.personality) .person-more');
+    await page.waitForSelector('.modal:not(.hidden) .modal-card');
+    await once('known');
+    log.push(`KNOWN: ${await text(await page.$('.modal-card'))}`);
+    await page.click('.modal-card button.big');
+    continue;
+  }
   if (cards.length && !shots.has('card-back') && (await page.$('.panel .card-flip'))) {
     // Turn a card over once, to see its explanation.
     await page.click('.panel .card-flip');
@@ -127,10 +136,14 @@ while (dayCount <= days && steps < 4000) {
     const quiet = await page.$('button:has-text("Stay quiet")');
     if (quiet && Math.random() < 0.2) await quiet.click();
     else {
+      // Sometimes talk to someone else: pick them at the top, and the cards change to suit them.
+      const others = await page.$$('.panel .people-cards .person-card:not(.selected)');
+      if (others.length && Math.random() < 0.3) {
+        await others[0].click();
+        await once(`talk-to-${dayCount}`);
+        continue;
+      }
       const choice = cards[Math.floor(Math.random() * cards.length)];
-      // Sometimes say it to someone else.
-      const others = await choice.$$('button.target:not(.on)');
-      if (others.length && Math.random() < 0.3) await others[0].click();
       log.push(`[${title}] ${(await text(choice)).slice(0, 160)}`);
       picked++;
       await choice.click();

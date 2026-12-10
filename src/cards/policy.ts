@@ -10,7 +10,7 @@
  * - energy (more when they're running low);
  * - avoiding risk (more if Sensitive).
  */
-import { CALLS_FOR_ANSWER, CARDS, canPlay, chance, costOf, outcomesFor, subjectOf, type Ctx, type Outcome } from './cards';
+import { CALLS_FOR_ANSWER, CARDS, canPlay, costOf, lands, outcomesFor, subjectOf, type Ctx, type Outcome } from './cards';
 import { ASK_OUT_BOND, BOND_MAX, CASUAL_CAP, CLOSE_FADE_AFTER_DAYS, FRIEND_FADE_AFTER_DAYS, LEVEL } from './rules';
 import { threadMove, threadWaitsFor, type MissKind } from './threads';
 import type { Person } from './types';
@@ -30,7 +30,7 @@ export interface Intent {
  * everyone else sees through it. `seesThrough` is the share of the quick Respect they discount, and
  * `restraint` is how reluctant they are anyway. These are habits of the other students, not rules.
  */
-const TEMPTATION = { tempted: { seesThrough: 0.9, restraint: 0.6 }, others: { seesThrough: 1, restraint: 0.8 } } as const;
+const TEMPTATION = { tempted: { seesThrough: 0.9, restraint: 1.0 }, others: { seesThrough: 1, restraint: 1.3 } } as const;
 
 /** Who tends to which way of missing. */
 const MISSES: Record<MissKind, (T: Person['personality']) => boolean> = {
@@ -136,7 +136,7 @@ function listening(ctx: Ctx, me: Person, key: string): number {
   // Going on, as far as they think it'll land: people sense when it's too soon to ask.
   if (m.move === 'on') {
     const check = CARDS.respond.check?.(ctx, m.owner, '');
-    return (1 + (T.A === 1 ? 0.4 : 0) + (T.O === 1 ? 0.3 : 0)) * (check ? chance(check) : 1);
+    return check && !lands(check) ? 0 : 1 + (T.A === 1 ? 0.4 : 0) + (T.O === 1 ? 0.3 : 0);
   }
   if (m.move === 'wrap') return 0.3 + (T.E === -1 ? 0.5 : 0);
   if (m.move === 'tooSoon' || (m.turn !== 1 && m.turn !== 3 && m.turn !== 5)) return 0;

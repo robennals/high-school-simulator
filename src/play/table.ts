@@ -1,13 +1,14 @@
 /**
- * The table rules: a way to run the player's conversations with no hidden AI strategy. Only the player
- * rolls dice. Everyone else acts by simple rules anyone can follow:
+ * The table rules: a way to run the player's conversations with no hidden AI strategy. Everyone else acts by simple rules anyone can follow:
  *
- * - Turns go round: the player, then one of the others, then the player again.
- * - Which other: whoever the last line was said to answers it; whoever a story is waiting on carries it
- *   on; otherwise the next person round the table.
+ * - Anyone owed a turn goes first: whoever the last line was said to answers it, and whoever a story is
+ *   waiting on carries it on.
+ * - Otherwise turns go round: the player, then the next person round the table, then the player again,
+ *   so everyone at the table gets a say, not just whoever the player talks to.
  * - What they say: a card drawn from their deck. Each person's deck is built from who they are (their
- *   hobbies, opinions, personality), so how likely each card is can be shown on their card.
- * - Who they say it to: whoever at the table they like most.
+ *   hobbies, opinions, personality).
+ * - Who they say it to: whoever at the table they like most; a tease goes to whoever they like least, and
+ *   a put-down to the least popular person there.
  *
  * Conversations the player isn't in run as before (src/cards/policy.ts), so the school around the
  * player behaves the same.
@@ -46,15 +47,21 @@ export function deckOf(w: World, id: number): [string, number][] {
   return deck;
 }
 
-/** Who acts after the player: whoever is answering or telling a story, or else the next round the table. */
-export function nextOther(w: World, s: Session, after: number): number {
+/**
+ * Someone other than the player who's owed a turn right now: whoever the last line was said to (they
+ * answer), or whoever a story is waiting on. −1 if nobody is.
+ */
+export function owedTurn(w: World, s: Session): number {
   const others = s.c.members.filter((m) => m !== w.playerId);
-  if (!others.length) return -1;
   const last = s.c.plays.at(-1);
-  if (last && last.target >= 0 && last.target !== w.playerId && others.includes(last.target) && CALLS_FOR_ANSWER.has(last.card)) return last.target;
-  const waiting = others.find((m) => threadWaitsFor(w, s.c, m) && (s.c.thread?.owner === m || s.c.thread?.friend === m));
-  if (waiting !== undefined) return waiting;
-  return others[(others.indexOf(after) + 1) % others.length];
+  if (last && last.target >= 0 && last.target !== w.playerId && last.actor !== last.target && others.includes(last.target) && CALLS_FOR_ANSWER.has(last.card)) return last.target;
+  return others.find((m) => threadWaitsFor(w, s.c, m) && (s.c.thread?.owner === m || s.c.thread?.friend === m)) ?? -1;
+}
+
+/** The next person round the table after `after`, other than the player (−1 if there's nobody). */
+export function nextRound(w: World, s: Session, after: number): number {
+  const others = s.c.members.filter((m) => m !== w.playerId);
+  return others.length ? others[(others.indexOf(after) + 1) % others.length] : -1;
 }
 
 /**
@@ -79,18 +86,14 @@ export function drawMove(w: World, s: Session, id: number): Intent {
     // Opening up and inviting only go to someone they already like.
     const liked = targets.filter((t) => (base === 'openup' || base === 'invite' ? bond(w, id, t) >= LEVEL.friendly : true));
     if (!liked.length) return [];
-    const target = liked.reduce((a, b) => (bond(w, id, b) > bond(w, id, a) ? b : a));
+    // Kind things go to whoever they like most; a tease to whoever they like least; a put-down to the least
+    // popular person there (and of those, whoever they like least).
+    const score = (t: number) => (base === 'putdown' ? -w.standing[t] * 100 - bond(w, id, t) : base === 'tease' ? -bond(w, id, t) : bond(w, id, t));
+    const target = liked.reduce((a, b) => (score(b) > score(a) ? b : a));
     return [[key, copies, target]];
   });
   if (!playable.length) return { urgency: 0, key: '', target: -1, cost: 0, score: 0 };
   let r = w.rng.next() * playable.reduce((t, [, n]) => t + n, 0);
   const [key, , target] = playable.find(([, n]) => (r -= n) <= 0) ?? playable[playable.length - 1];
   return say(key, target);
-}
-
-/** How likely each card in someone's deck is, most likely first: for showing on their card. */
-export function deckOdds(w: World, id: number): { key: string; share: number }[] {
-  const deck = deckOf(w, id);
-  const total = deck.reduce((t, [, n]) => t + n, 0);
-  return deck.map(([key, n]) => ({ key, share: n / total })).sort((a, b) => b.share - a.share);
 }
