@@ -154,18 +154,6 @@ export const STORIES_KEPT = 3;
 export const STRANGER_OTHER_GENDER_COST = 1;
 
 /**
- * Dice. Some cards are settled by a roll of two dice: the total plus the card's modifiers must reach
- * the card's need. 7 or more lands about 6 times in 10; each +1 or −1 moves it by about 1 in 6.
- */
-export const DICE = {
-  need: 7,
-  /** Asking more about what someone just told you usually lands... */
-  askMoreNeed: 5,
-  /** ...unless you're not close enough yet for that step (THREAD.needsBond). */
-  tooSoon: -3,
-} as const;
-
-/**
  * Of edgy students, this share are status-hungry too (on top of anyone who is anyway): the bully's
  * personality, about one student in six. They're tempted to put people down; the cards make it a losing
  * strategy over a semester.

@@ -55,33 +55,6 @@ const TITLES: Record<string, string> = {
   standup: 'Stand up to them',
 };
 
-const SHORT: Record<string, string> = {
-  ask: 'Ask',
-  opinion: 'Opinion',
-  compliment: 'Compliment',
-  joke: 'Joke',
-  story: 'Story',
-  rumor: 'Rumor',
-  respond: 'Respond',
-  openup: 'Open up',
-  invite: 'Invite',
-  askout: 'Ask out',
-  breakup: 'Break up',
-  tease: 'Tease',
-  putdown: 'Put down',
-  standup: 'Stand up',
-  brag: 'Brag',
-  help: 'Offer help',
-};
-
-/** A card's name in a word or two, for lists where space is tight: Ask, Talk: anime, Opinion: Blockfront. */
-export function shortTitle(key: string): string {
-  const [base, a] = key.split(':');
-  if (base === 'talk') return `Talk: ${a}`;
-  if (base === 'opinion') return `Opinion: ${OPINION_TOPICS[Number(a)]}`;
-  return SHORT[base] ?? base;
-}
-
 /** A card's name on screen: what it's about when that matters (Talk about anime), or the reply it makes. */
 export function cardTitle(key: string, reply: ReplyRole | null): string {
   if (reply) return REPLY_TITLES[reply];
@@ -94,7 +67,7 @@ export function cardTitle(key: string, reply: ReplyRole | null): string {
 
 const REPLY_HELP: Record<ReplyRole, CardHelp> = {
   askMore: {
-    how: 'Ask about what they just said, so they tell you more. Each step adds ♥, more the deeper it goes. Roll two dice: 5 or more lands, so it usually does, and being just the two of you helps. If you’re not close enough yet for that step (♥3 for the second, ♥7 for the last), it’s −3: if it falls flat, they back off (♥−1) and the story ends. Costs 1⚡: really listening takes effort.',
+    how: 'Ask about what they just said, so they tell you more. Each step adds ♥, more the deeper it goes. It lands if you’re close enough for that step (♥3 for the second, ♥7 for the last); if you’re not, they back off (♥−1) and the story ends. Costs 1⚡: really listening takes effort.',
     when: 'Whenever you want to get closer to them. Going all the way is how friends are made. The last steps only make you Friends one-on-one.',
   },
   tellMore: {
@@ -133,7 +106,7 @@ const REPLY_HELP: Record<ReplyRole, CardHelp> = {
 
 const HELP: Record<string, CardHelp> = {
   ask: {
-    how: 'Ask them something. Roll two dice: 7 or more lands, ♥+2. If their shirt has a prompt nobody’s asked about yet, you ask about that: it’s free, and +1. If you know something they love, you ask about that: +1. Dressing alike and being curious help too. If it falls flat, nothing happens.',
+    how: 'Ask them something: ♥+2 if it lands. If their shirt has a prompt nobody’s asked about yet, you ask about that, for free. If you know something they love, you ask about that. Whether it lands depends on what they’re like (edgy people brush questions off; shy people clam up in a group) and whether they like you. If it falls flat, nothing happens.',
     when: 'Meeting someone new. A question about what they love is the best opener there is.',
   },
   opinion: {
@@ -145,7 +118,7 @@ const HELP: Record<string, CardHelp> = {
     when: 'At a table where people share it. It’s also how people find out what you love.',
   },
   compliment: {
-    how: 'Say something nice to one person. Roll two dice: 7 or more lands, ♥+2. Easier if you’re warm or they already like you. Complimenting someone far more popular looks like sucking up (−2), and if it falls flat, the others respect you less.',
+    how: 'Say something nice to one person: ♥+2 if it lands. Warm people love a compliment; edgy people roll their eyes. Complimenting someone far more popular than you looks like sucking up, and if it falls flat the others respect you less.',
     when: 'Any time, but once per person per conversation: a second one does nothing.',
   },
   help: {
@@ -153,7 +126,7 @@ const HELP: Record<string, CardHelp> = {
     when: 'When someone could use it. Helping is liked and respected at once.',
   },
   joke: {
-    how: 'Try to make the table laugh. The more Humor you have, the likelier it lands (and likelier still if they like you). If it lands: ♥+1 with everyone, ★ from people who like funny people, ⚡+1. If it flops: ★−1 from everyone, and it stings (⚡−1) unless you’re thick-skinned.',
+    how: 'Try to make the table laugh. It lands if you’re funny (Humor 3 or more) or they already like you; with strangers, an average joke falls flat. If it lands: ♥+1 with everyone, ★ from people who like funny people, ⚡+1. If it flops: ★−1 from everyone, and it stings (⚡−1) unless you’re thick-skinned.',
     when: 'When you’re funny, or among people who like you.',
   },
   brag: {
@@ -193,7 +166,7 @@ const HELP: Record<string, CardHelp> = {
     when: 'Only with people who already like you.',
   },
   putdown: {
-    how: 'Make fun of someone in front of everyone. Roll two dice: 7 or more lands. Easier on someone less popular; much harder with their friends watching. If it lands, it works at first: everyone watching respects you more (★+2), except the victim’s friends. If it falls flat, it still hurts them, and you just look mean. Either way, people may stand up to you, and the story gets around. Costs 1⚡ less if their shirt has something on it to pick on.',
+    how: 'Make fun of someone in front of everyone. If it lands, it works at first: everyone watching respects you more (★+2), except the victim’s friends, and your victim likes you far less. It falls flat on someone more popular than you, on someone laid-back, or with their friends around (unless you’re more popular than them): then it still hurts them, and you just look mean. Either way, people may stand up to you, and the story gets around. Costs 1⚡ less if their shirt has something on it to pick on.',
     when: 'It seems to pay for a week. Over the semester it costs you friends and Standing.',
   },
   standup: {

@@ -74,16 +74,6 @@ export const CARD_TIPS: Readonly<Record<string, CoachTip>> = {
       '“Stay quiet” costs nothing, and you’ll hear more. Save your ⚡ for the people you want to get closer to.',
     ],
   },
-  dice: {
-    title: 'Rolling the dice',
-    glow: '.card-check',
-    how: 'Some cards roll two dice. The card says what you need, like “Roll 7 or more”. Below that, each thing that helps (+) or hurts (−) is listed, and how likely it is to work: “about 6 in 10”.',
-    why: 'What helps is what helps in real life: asking about something they care about, being liked, dressing alike. What hurts is too: a compliment to someone far more popular looks like sucking up.',
-    think: [
-      'Popularity is the ⭐ on each person’s card, and yours is at the top of the screen.',
-      'The card shows what happens either way: “Lands” if it works, “Falls flat” if it doesn’t.',
-    ],
-  },
   listening: {
     title: 'Listening',
     how: 'Someone else has the floor: they’re answering a question, or telling a story. Keep listening, and you’ll get your turn.',

@@ -7,7 +7,8 @@
  * whole semester in a second (src/headless/cards-play.ts), so how winnable the game is can be measured.
  */
 import { convoOver, intentsFor, openConvo, takeMoment, turnRank, type ConvoOptions, type Moment, type Session } from '../cards/convo';
-import { drawMove, nextOther } from './table';
+import { drawMove, nextRound, owedTurn } from './table';
+import { hearStories, noKnowledge, noteTie, type Knowledge } from './knowledge';
 import {
   afterSchool,
   shutOut,
@@ -115,6 +116,7 @@ export type Scene =
 /** What a semester remembers beyond the world: what the player has heard, and how the week is going. */
 export interface SemesterState {
   heard: Map<number, Set<string>>;
+  known?: Knowledge;
   offered: Set<string>;
   week: { threads: number; met: number; misses: number; wraps: number };
   startOfWeek: { friends: number; standing: number };
@@ -150,6 +152,8 @@ export class Semester {
   private changes = new Map<number, Change[]>();
   /** What the player has heard each person say they love: hobbies they talked about, things they said they love. */
   private heard = new Map<number, Set<string>>();
+  /** Everything else the player has found out about people (knowledge.ts): the fog of war. */
+  readonly known: Knowledge = noKnowledge();
   private lessons = new Map<number, string>();
   private week = { threads: 0, met: 0, misses: 0, wraps: 0 };
   private startOfWeek = { friends: 0, standing: 3 };
@@ -182,6 +186,8 @@ export class Semester {
     this.startOfWeek.standing = w.standing[pid];
     if (saved) {
       this.heard = saved.heard;
+      // Older saves have no knowledge yet.
+      if (saved.known) Object.assign(this.known, saved.known);
       this.offered = saved.offered;
       this.week = saved.week;
       this.startOfWeek = saved.startOfWeek;
@@ -190,7 +196,7 @@ export class Semester {
 
   /** What the semester keeps track of beyond the world, for saving the game. */
   state(): SemesterState {
-    return { heard: this.heard, offered: this.offered, week: this.week, startOfWeek: this.startOfWeek };
+    return { heard: this.heard, offered: this.offered, week: this.week, startOfWeek: this.startOfWeek, known: this.known };
   }
 
   /** Someone's first name, with their last initial when another student has the same one. */
@@ -227,6 +233,8 @@ export class Semester {
     } else if (dow === 5) await this.saturday();
     await this.evening(dow);
     await this.keepUp();
+    // Stories picked up today (the phone counts) say something about who gets on with whom.
+    hearStories(w, this.known, this.pid);
     endDay(w);
     if (dow === 6) await this.recap();
   }
@@ -363,7 +371,7 @@ export class Semester {
     let note = '';
     while (!convoOver(s)) {
       const intents = intentsFor(w, s);
-      const options = playerOptions(w, s, this.name);
+      const options = playerOptions(w, s, this.name, this.known);
       // Only what would come first: the player gets ties, so every card shown gets said, unless
       // someone jumps in. With nothing that would, the player listens.
       const next = this.nextUp(s, intents);
@@ -381,36 +389,61 @@ export class Semester {
       if (moment.kind === 'play') note = choice && moment.speaker !== this.pid ? `It was ${this.name(moment.speaker)}’s turn to talk. You can try again.` : '';
       else note = 'Nobody says anything. It’s a bit awkward.';
     }
+    this.noticeFriends(members);
     await this.seat.ended(view(end));
   }
 
   /**
    * A conversation under the table rules (table.ts): the player's turn, then one of the others, and
-   * round again. Only the player rolls dice; the others draw from their decks.
+   * round again. The others draw from their decks.
    */
   private async talkByTable(title: string, members: number[], onlookers: number[], moments: number, opts: ConvoOptions, end: string) {
     const w = this.w;
-    const s = openConvo(w, members, onlookers, moments, { ...opts, playerRollsOnly: true });
+    const s = openConvo(w, members, onlookers, moments, opts);
     this.changes.clear();
     this.lessons.clear();
     for (const id of members) if (id !== this.pid && !w.met[this.pid * w.n + id]) this.week.met++;
     const view = (note: string): TalkView => ({ title, s, note, changes: this.changes, lessons: this.lessons });
     let other = -1;
     let note = '';
+    // Their turn: what they draw (or, if they're owed one, their answer). Staying quiet when nobody else has
+    // anything to say either is an awkward silence.
+    const theirTurn = (id: number) => {
+      const theirs = id >= 0 ? drawMove(w, s, id) : null;
+      const moment = this.moment(s, members, new Map(theirs && theirs.urgency ? [[id, theirs]] : []));
+      note = moment.kind === 'silence' ? 'Nobody says anything. It’s a bit awkward.' : '';
+    };
     while (!convoOver(s)) {
-      const options = playerOptions(w, s, this.name);
+      // Anyone owed a turn takes it first: an answer, or the next part of their story.
+      const owed = owedTurn(w, s);
+      if (owed >= 0) {
+        theirTurn(owed);
+        continue;
+      }
+      const options = playerOptions(w, s, this.name, this.known);
       const usable = this.toldToMe(s) && options.some((o) => o.reply) ? options.filter((o) => o.reply) : options;
       const choice = await this.seat.move(view(note), usable);
       if (choice === 'leave') break;
       if (choice) this.moment(s, members, new Map([[this.pid, playerIntent(choice)]]));
       if (convoOver(s)) break;
-      other = nextOther(w, s, other);
-      const theirs = other >= 0 ? drawMove(w, s, other) : null;
-      // Staying quiet when nobody else has anything to say either is an awkward silence.
-      const moment = this.moment(s, members, new Map(theirs && theirs.urgency ? [[other, theirs]] : []));
-      note = moment.kind === 'silence' ? 'Nobody says anything. It’s a bit awkward.' : '';
+      // Whoever the player spoke to answers first; then it's the next person round the table's turn.
+      const answer = owedTurn(w, s);
+      if (answer >= 0) theirTurn(answer);
+      if (convoOver(s)) break;
+      other = nextRound(w, s, other);
+      if (other !== answer) theirTurn(other);
     }
+    this.noticeFriends(members);
     await this.seat.ended(view(end));
+  }
+
+  /** After a group conversation: the player noticed who there are friends with each other. */
+  private noticeFriends(members: number[]) {
+    const w = this.w;
+    if (members.length < 3) return;
+    for (const a of members)
+      for (const b of members)
+        if (a !== b && a !== this.pid && b !== this.pid && bond(w, a, b) >= LEVEL.friends) noteTie(this.known, a, b, { bond: bond(w, a, b), day: w.day, how: 'saw' });
   }
 
   /** Play one moment of the player's conversation, and note what it meant for them. */
@@ -419,7 +452,7 @@ export class Semester {
     const lines = s.c.plays.length;
     const moment = takeMoment(this.w, s, intents);
     if (moment.kind === 'play') {
-      this.hear(moment.play);
+      this.hear(moment.play, s.c.members.length);
       const changes = this.diff(before);
       if (changes.length) this.changes.set(lines, changes);
       const t = moment.play.thread;
@@ -456,9 +489,21 @@ export class Semester {
     return t.friend === this.pid || (t.friend < 0 && s.c.members.length === 2);
   }
 
-  /** Remember what a line tells the player about the speaker. */
-  private hear(p: Play) {
+  /**
+   * Remember what a line tells the player: what the speaker loves and what they're like; in a group, how
+   * the others react to them (their popularity); and if they said it to someone else, how those two get
+   * on and how that person is treated.
+   */
+  private hear(p: Play, groupSize: number) {
     if (p.actor === this.pid) return;
+    const w = this.w;
+    this.known.personality.add(p.actor);
+    if (groupSize >= 3) this.known.popularity.set(p.actor, { stars: w.standing[p.actor], day: w.day });
+    if (p.target >= 0 && p.target !== this.pid) {
+      noteTie(this.known, p.actor, p.target, { bond: bond(w, p.actor, p.target), day: w.day, how: 'saw' });
+      this.known.popularity.set(p.target, { stars: w.standing[p.target], day: w.day });
+    }
+    if (p.card === 'story') hearStories(w, this.known, this.pid);
     const loves = p.card === 'talk' && p.interest ? p.interest : p.card === 'opinion' && (p.stance ?? 0) > 0 && p.topic !== undefined ? OPINION_TOPICS[p.topic] : null;
     if (!loves) return;
     const set = this.heard.get(p.actor) ?? new Set<string>();

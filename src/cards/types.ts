@@ -190,26 +190,37 @@ export interface Play {
   personal?: boolean;
   /** For jokes and other rolls: whether it worked. */
   success?: boolean;
-  /** For a card settled by dice: the roll. */
-  roll?: Roll;
   /** For a question: what it's about, if it's about their shirt's prompt or something they love. */
   about?: 'shirt' | 'love';
 }
 
 /**
- * What a card needs on two dice to land: the total of two dice plus every modifier must reach `need`.
- * Each modifier says why, so the card can print it (Talking about something they love: +1).
+ * What decides whether a card lands: the modifiers that apply here and now. No dice: it lands if they
+ * add up to 0 or more. Each modifier says why, so the card can print it (Talking about something they love: +1).
  */
 export interface Check {
-  need: number;
+  /** The modifiers that apply, each with why. It lands if they add up to 0 or more. */
   mods: { why: string; d: number }[];
+  /**
+   * Modifiers that depend on something the player may not know (someone's popularity, who their friends
+   * are), whether they apply or not, so the screen can show a "?" without giving the answer away.
+   */
+  depends?: Depends[];
 }
 
-/** Two dice, as rolled, with the check they were rolled against. */
-export interface Roll {
-  dice: [number, number];
-  check: Check;
-  landed: boolean;
+/** A modifier that depends on something about someone the player may not know. */
+export interface Depends {
+  /** Said with the answer, as in `mods`. */
+  why: string;
+  /** Their personality, their popularity, or who their friends are. */
+  on: 'personality' | 'popularity' | 'friends';
+  /** Whose. */
+  of: number;
+  /** Said without the answer: "if they're far more popular than you". */
+  ifWhy: string;
+  d: number;
+  /** Whether it applies. */
+  applies: boolean;
 }
 
 export interface Convo {
@@ -219,8 +230,6 @@ export interface Convo {
   private: boolean;
   /** A teacher is in the room: attacks cost 2 more. */
   teacher: boolean;
-  /** Only the player rolls dice: everyone else's cards that would roll just land (the table rules). */
-  playerRollsOnly?: boolean;
   plays: Play[];
   /** What each play said, in words, fixed when it was said (lines.ts). */
   said: Spoken[];

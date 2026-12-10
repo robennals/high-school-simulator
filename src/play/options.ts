@@ -4,13 +4,17 @@
  * can't drift from the rules. When someone is telling the player something, Respond becomes the reply
  * cards (Ask more, Wrap up kindly, and the ways of breaking the flow), each with its own effect.
  */
-import { CARDS, canPlay, chance, costOf, outcomesFor, saidAlready, type Ctx, type Outcome } from '../cards/cards';
+import { CARDS, canPlay, costOf, outcomesFor, saidAlready, type Ctx, type Outcome } from '../cards/cards';
 import { phrase, transcript, type Spoken } from '../cards/lines';
 import { playOf, type Session } from '../cards/convo';
 import type { Intent } from '../cards/policy';
 import { threadMissKind, threadMove, threadWaitsFor } from '../cards/threads';
-import type { Check, World } from '../cards/types';
+import type { Check, Depends, World } from '../cards/types';
+import type { Knowledge } from './knowledge';
 import { cardHelp, cardTitle, type CardHelp, type ReplyRole } from './cardText';
+
+/** Whether a card will land, as far as the player can tell. */
+export type Result = 'lands' | 'flat' | 'depends';
 
 export interface Option {
   key: string;
@@ -26,16 +30,56 @@ export interface Option {
   effect: string;
   /** In a thread, the reply this card makes; null for every other card. */
   reply: ReplyRole | null;
-  /** For a card settled by dice: what it needs, and the chance it lands (1 for a card that doesn't roll). */
-  check: Check | null;
-  chance: number;
+  /** For a card that can land or fall flat: what it depends on that the player doesn't know yet. */
+  unknown: Depends[];
+  /** Whether it will land, as far as the player can tell. */
+  result: Result;
+  /** It follows on from what was just said (rather than changing the subject). */
+  follows: boolean;
+}
+
+/**
+ * How a card's results read when they'd give away something the player doesn't know: whether
+ * someone's far more popular (a compliment that falls flat), or who their friends are (who's impressed
+ * by a put-down).
+ */
+const FOGGY_EFFECTS: Record<string, (them: string) => string> = {
+  compliment: (them) => `If it lands: ${them} ♥+2. If it falls flat: nothing happens, unless it looks like sucking up; then the others respect you less.`,
+  putdown: (them) => `If it lands: ${them} likes you far less, and everyone watching respects you more (★+2), except their friends. If it falls flat: it still hurts them, and the others think less of you.`,
+};
+
+/** What a card depending on something unknown depends on, in words. */
+const DEPENDS_ON: Record<Depends['on'], string> = {
+  personality: 'what they’re like',
+  popularity: 'how popular they are',
+  friends: 'who their friends are',
+};
+
+/**
+ * What the player can tell about whether a card will land, given what they know (the fog of war): it
+ * will for sure, it won't, or it depends on things they don't know yet.
+ */
+function seenOf(check: Check, known: Knowledge | null, people: number[], me: number): { unknown: Depends[]; result: Result } {
+  const knows = (d: Depends) =>
+    !known ||
+    (d.on === 'popularity'
+      ? known.popularity.has(d.of)
+      : d.on === 'personality'
+        ? known.personality.has(d.of)
+        : people.every((l) => l === d.of || l === me || known.ties.get(l)?.has(d.of) || known.ties.get(d.of)?.has(l)));
+  const unknown = (check.depends ?? []).filter((d) => !knows(d));
+  const hidden = new Set(unknown.filter((d) => d.applies).map((d) => d.why));
+  const total = check.mods.filter((m) => !hidden.has(m.why)).reduce((t, m) => t + m.d, 0);
+  const worst = total + unknown.filter((d) => d.d < 0).reduce((t, d) => t + d.d, 0);
+  const best = total + unknown.filter((d) => d.d > 0).reduce((t, d) => t + d.d, 0);
+  return { unknown, result: worst >= 0 ? 'lands' : best < 0 ? 'flat' : 'depends' };
 }
 
 /** A name for someone. */
 export type Namer = (id: number) => string;
 
 /** Every way the player could play a card this moment. */
-export function playerOptions(w: World, s: Session, name: Namer): Option[] {
+export function playerOptions(w: World, s: Session, name: Namer, known: Knowledge | null = null): Option[] {
   const me = w.playerId;
   const c = s.c;
   const last = c.plays.at(-1) ?? null;
@@ -61,12 +105,22 @@ export function playerOptions(w: World, s: Session, name: Namer): Option[] {
       const repeat = saidAlready(ctx, key, target);
       const check = repeat ? null : (def.check?.(ctx, target, arg) ?? null);
       const words = (os: Outcome[]) => [answerOf(base, target, os, name), describe(w, me, os, name)].filter(Boolean).join('. ');
+      const fog = check ? seenOf(check, known, [...c.members, ...c.onlookers], me) : { unknown: [], result: 'lands' as Result };
+      const landed = () => `${words([outcomes[0]]) || 'no change'}${extraOf(reply, true)}`;
+      const flat = () => `${words([outcomes[1]]) || 'nothing happens'}${extraOf(reply, false)}`;
+      // What you can tell: what will happen, or both, and what it depends on. What a card does can give
+      // away what you don't know: then it's said in general terms.
       const effect = repeat
         ? 'You already said this to them: no effect.'
-        : check
-          ? `Lands: ${words([outcomes[0]]) || 'no change'}${extraOf(reply, true)}. Falls flat: ${words([outcomes[1]]) || 'nothing happens'}${extraOf(reply, false)}.`
-          : (words(outcomes) || 'No change') + extraOf(reply, true);
-      out.push({ key, target, title: cardTitle(key, reply), help: cardHelp(key, reply), cost, line: phrase(w, c, c.plays, said, play), effect, reply, check, chance: check ? chance(check) : 1 });
+        : !check
+          ? (words(outcomes) || 'No change') + extraOf(reply, true)
+          : fog.result === 'lands'
+            ? `${landed()}.`
+            : fog.result === 'flat'
+              ? `It’ll fall flat: ${flat()}.`
+              : `${FOGGY_EFFECTS[base]?.(name(target)) ?? `If it lands: ${landed()}. If it falls flat: ${flat()}.`} Depends on ${[...new Set(fog.unknown.map((d) => DEPENDS_ON[d.on]))].join(' and ')}.`;
+      const line = phrase(w, c, c.plays, said, play);
+      out.push({ key, target, title: cardTitle(key, reply), help: cardHelp(key, reply), cost, line, effect, reply, follows: line.follows, ...fog });
     }
   }
   // Replies first, deepest first, so the choice reads in order: go on, stop kindly, or break the flow.

@@ -3,7 +3,7 @@
  * something, or jump in; whoever wants to speak most does, and plays one card.
  */
 import type { Ability, Interest } from '../sim/content';
-import { CALLS_FOR_ANSWER, CARDS, questionAbout, collection, costOf, freshStory, hearing, modTotal, outcomesFor, saidAlready, type Ctx, type Outcome } from './cards';
+import { CALLS_FOR_ANSWER, CARDS, questionAbout, collection, costOf, freshStory, hearing, outcomesFor, type Ctx } from './cards';
 import { phrase } from './lines';
 import { choose, type Intent } from './policy';
 import { advanceThread, opensUp, threadMissKind, threadMove, threadStart, threadWaitsFor, type ThreadMove } from './threads';
@@ -14,7 +14,6 @@ import { applyEffects, bond, count, noEffects, together, type Effects } from './
 export interface ConvoOptions {
   private?: boolean;
   teacher?: boolean;
-  playerRollsOnly?: boolean;
 }
 
 /** A conversation in progress, one moment at a time (the player's conversations are run this way). */
@@ -32,7 +31,7 @@ export type Moment = { kind: 'silence' } | { kind: 'play'; speaker: number; play
 
 /** Start a conversation between `members`, with `onlookers` watching. */
 export function openConvo(w: World, members: number[], onlookers: number[], moments: number, opts: ConvoOptions = {}): Session {
-  const c: Convo = { members: [...members], onlookers, private: !!opts.private, teacher: !!opts.teacher, playerRollsOnly: opts.playerRollsOnly, plays: [], said: [] };
+  const c: Convo = { members: [...members], onlookers, private: !!opts.private, teacher: !!opts.teacher, plays: [], said: [] };
   const s: Session = { c, owned: new Map(), moment: 0, moments, ended: c.members.length < 2 };
   if (s.ended) return s;
   together(w, c.members);
@@ -183,19 +182,10 @@ export function play(w: World, c: Convo, me: number, key: string, target: number
     return;
   }
   const outcomes = outcomesFor(ctx, key, target);
-  // A card that rolls: two dice plus its modifiers against its need. Anything else draws its outcome.
-  const check = saidAlready(ctx, key, target) ? null : (def.check?.(ctx, target, arg) ?? null);
-  let outcome: Outcome;
-  if (check && c.playerRollsOnly && me !== w.playerId) outcome = outcomes[0];
-  else if (check) {
-    const dice: [number, number] = [1 + w.rng.int(6), 1 + w.rng.int(6)];
-    const landed = dice[0] + dice[1] + modTotal(check) >= check.need;
-    p.roll = { dice, check, landed };
-    outcome = landed ? outcomes[0] : outcomes[1];
-  } else {
-    let r = w.rng.next();
-    outcome = outcomes.find((o) => (r -= o.p) <= 0) ?? outcomes[outcomes.length - 1];
-  }
+  // A card with a check lands or falls flat for certain (cards.ts); anything else draws its outcome.
+  const sure = outcomes.find((o) => o.p === 1);
+  let r = sure ? 0 : w.rng.next();
+  const outcome = sure ?? outcomes.find((o) => (r -= o.p) <= 0) ?? outcomes[outcomes.length - 1];
   p.success = outcome.success;
   // Asking more that falls flat was too soon: they back off.
   if (p.thread && p.thread.move === 'on' && outcome.success === false) p.thread = { ...p.thread, move: 'tooSoon' };

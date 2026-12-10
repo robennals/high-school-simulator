@@ -7,9 +7,9 @@
  * `talk:anime`, `brag:humor`, `help:academics`, `story:12`.
  */
 import { ABILITIES, type Ability, type Interest } from '../sim/content';
-import { ASK_OUT_BOND, BULLYING, DICE, LEVEL, MISS_UPSIDE, OPEN_UPS_PER_WEEK, STORY_DAYS, STORIES_KEPT, STRANGER_OTHER_GENDER_COST, TELLS_PER_DAY, THREAD } from './rules';
+import { ASK_OUT_BOND, BULLYING, LEVEL, MISS_UPSIDE, OPEN_UPS_PER_WEEK, STORY_DAYS, STORIES_KEPT, STRANGER_OTHER_GENDER_COST, TELLS_PER_DAY, THREAD } from './rules';
 import { opensUp, threadMove, type ThreadMove } from './threads';
-import type { Check, Convo, Person, Play, Story, World } from './types';
+import type { Check, Convo, Depends, Person, Play, Story, World } from './types';
 import { SHOWS, bond, closeFriendsOf, drawnTo, isFriend, noEffects, type Effects } from './world';
 
 export type CardKind = 'starter' | 'response' | 'deep' | 'move' | 'attack' | 'pushback';
@@ -32,8 +32,8 @@ export interface Outcome {
 export interface CardDef {
   name: string;
   /**
-   * For a card settled by dice: what it needs on two dice, here, now (null when it doesn't roll). Its
-   * outcomes are then [landed, fell flat], with the chances the dice give.
+   * For a card that can land or fall flat: the modifiers that decide it, here, now (null when it always
+   * works). Its outcomes are then [landed, fell flat], and exactly one of them happens.
    */
   check?(ctx: Ctx, target: number, arg: string): Check | null;
   kind: CardKind;
@@ -62,29 +62,30 @@ export function subjectOf(plays: readonly Play[]): Play | undefined {
 
 // ---------------------------------------------------------------- helpers
 
-/** A check: the need, and each modifier that applies here ([applies, why, how much]). */
-function checkOf(need: number, mods: [boolean, string, number][]): Check {
-  return { need, mods: mods.filter(([on]) => on).map(([, why, d]) => ({ why, d })) };
+/** What a modifier depends on, if it's something the player may not know. */
+type Dep = { on: Depends['on']; of: number; ifWhy: string };
+
+/**
+ * Whether a card lands: each thing that helps or hurts ([applies, why, how much, what it depends on]).
+ * It lands if they add up to 0 or more. Nothing is random: what's unpredictable is what you don't know
+ * yet about the people you're talking to.
+ */
+function checkOf(mods: [boolean, string, number, Dep?][]): Check {
+  const depends = mods.filter(([, , , dep]) => dep).map(([applies, why, d, dep]) => ({ ...dep!, why, d, applies }));
+  return { mods: mods.filter(([on]) => on).map(([, why, d]) => ({ why, d })), ...(depends.length ? { depends } : {}) };
 }
 
-/** The total of a check's modifiers. */
-export function modTotal(check: Check): number {
-  return check.mods.reduce((t, m) => t + m.d, 0);
+/** Whether a check lands: everything that helps and hurts adds up to 0 or more. */
+export function lands(check: Check): boolean {
+  return check.mods.reduce((t, m) => t + m.d, 0) >= 0;
 }
 
-/** The chance two dice plus the modifiers reach the need. */
-export function chance(check: Check): number {
-  let hits = 0;
-  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b + modTotal(check) >= check.need) hits++;
-  return hits / 36;
-}
-
-/** A card settled by dice: it lands, or falls flat, with the chances the check gives. */
-function rolled(check: Check, landed: Effects, flat: Effects): Outcome[] {
-  const p = chance(check);
+/** A card that lands or falls flat, depending on its check. Both results are listed (one certain), so a card can say what each would do. */
+function settled(check: Check, landed: Effects, flat: Effects): Outcome[] {
+  const sure = lands(check);
   return [
-    { p, fx: landed, success: true },
-    { p: 1 - p, fx: flat, success: false },
+    { p: sure ? 1 : 0, fx: landed, success: true },
+    { p: sure ? 0 : 1, fx: flat, success: false },
   ];
 }
 
@@ -199,17 +200,25 @@ export const CARDS: Record<string, CardDef> = {
     // Lands better asked about their shirt's prompt or something they love, on someone like you, and
     // for curious people.
     check: (ctx, t) =>
-      checkOf(DICE.need, [
+      checkOf([
+        [true, 'people like being asked about themselves', 1],
         [questionAbout(ctx, t) === 'shirt', 'you’re asking about their shirt', 1],
         [questionAbout(ctx, t) === 'love', 'you’re asking about something they love', 1],
         [P(ctx).personality.O === 1, 'you’re curious', 1],
         [P(ctx, t).look === P(ctx).look, 'you dress alike', 1],
-        [bond(ctx.w, ctx.me, t) <= LEVEL.cool, 'they don’t like you', -2],
+        [bond(ctx.w, ctx.me, t) <= LEVEL.cool, 'they don’t like you', -3],
+        [P(ctx, t).personality.A === -1, 'they’re edgy: they brush questions off', -2, { on: 'personality', of: t, ifWhy: 'if they’re edgy, they brush questions off' }],
+        [
+          P(ctx, t).personality.E === -1 && ctx.c.members.length >= 3,
+          'they’re shy: they clam up in a group',
+          -2,
+          { on: 'personality', of: t, ifWhy: 'if they’re shy, they clam up in a group' },
+        ],
       ]),
     outcomes: (ctx, t) => {
       const landed = noEffects();
       landed.bond.push({ a: ctx.me, b: t, d: 2 });
-      return rolled(CARDS.ask.check!(ctx, t, '')!, landed, noEffects());
+      return settled(CARDS.ask.check!(ctx, t, '')!, landed, noEffects());
     },
   },
   opinion: {
@@ -251,10 +260,18 @@ export const CARDS: Record<string, CardDef> = {
     // Warm people mean it, and it's easier from someone they like. Complimenting someone far above you
     // looks like sucking up, unless you're warm.
     check: (ctx, t) =>
-      checkOf(DICE.need, [
+      checkOf([
+        [true, 'people like a compliment', 1],
         [P(ctx).personality.A === 1, 'you’re warm', 1],
         [bond(ctx.w, ctx.me, t) >= LEVEL.friendly, 'they like you', 1],
-        [suckingUp(ctx, t), `they’re far more popular (⭐${ctx.w.standing[t]} vs your ⭐${ctx.w.standing[ctx.me]}): it looks like sucking up`, -2],
+        [P(ctx, t).personality.A === 1, 'they’re warm: they love a compliment', 1, { on: 'personality', of: t, ifWhy: 'if they’re warm, they love a compliment' }],
+        [P(ctx, t).personality.A === -1, 'they’re edgy: they roll their eyes', -2, { on: 'personality', of: t, ifWhy: 'if they’re edgy, they roll their eyes' }],
+        [
+          suckingUp(ctx, t),
+          `they’re far more popular (⭐${ctx.w.standing[t]} vs your ⭐${ctx.w.standing[ctx.me]}): it looks like sucking up`,
+          -3,
+          { on: 'popularity', of: t, ifWhy: 'if they’re far more popular than you, it looks like sucking up' },
+        ],
       ]),
     outcomes: (ctx, t) => {
       const landed = noEffects();
@@ -262,7 +279,7 @@ export const CARDS: Record<string, CardDef> = {
       // When sucking up falls flat, everyone sees it.
       const flat = noEffects();
       if (suckingUp(ctx, t)) for (const l of others(ctx)) flat.respect.push({ from: l, to: ctx.me, d: -1 });
-      return rolled(CARDS.compliment.check!(ctx, t, '')!, landed, flat);
+      return settled(CARDS.compliment.check!(ctx, t, '')!, landed, flat);
     },
   },
   help: {
@@ -285,11 +302,20 @@ export const CARDS: Record<string, CardDef> = {
     cost: 2,
     aim: 'table',
     targets: () => [-1],
+    // Funny people's jokes land, and so does anyone's with people who like them.
+    check: (ctx) => {
+      const os = others(ctx);
+      const liked = os.length > 0 && os.reduce((t, l) => t + bond(ctx.w, ctx.me, l), 0) / os.length >= LEVEL.friendly;
+      return checkOf([
+        [true, 'jokes are risky with people who don’t know you', -1],
+        [P(ctx).abilities.humor >= 3, 'you’re funny', 1],
+        [P(ctx).abilities.humor >= 5, 'you’re really funny', 1],
+        [liked, 'the table likes you', 1],
+      ]);
+    },
     outcomes: (ctx) => {
       const me = P(ctx);
       const os = others(ctx);
-      const liked = os.length && os.reduce((t, l) => t + bond(ctx.w, ctx.me, l), 0) / os.length >= LEVEL.friendly;
-      const p = Math.min(1, (me.abilities.humor + (liked ? 1 : 0)) / 6);
       const land = noEffects();
       for (const l of os) land.bond.push({ a: ctx.me, b: l, d: 1 });
       for (const l of admirers(ctx, 'funny')) land.respect.push({ from: l, to: ctx.me, d: 1 });
@@ -297,10 +323,7 @@ export const CARDS: Record<string, CardDef> = {
       const flop = noEffects();
       for (const l of os) flop.respect.push({ from: l, to: ctx.me, d: -1 });
       if (me.personality.N !== -1) flop.energy.push({ id: ctx.me, d: -1 });
-      return [
-        { p, fx: land, success: true },
-        { p: 1 - p, fx: flop, success: false },
-      ];
+      return settled(CARDS.joke.check!(ctx, -1, '')!, land, flop);
     },
   },
   brag: {
@@ -392,8 +415,9 @@ export const CARDS: Record<string, CardDef> = {
       const m = threadMove(ctx.w, ctx.c, ctx.me, arg);
       if (!m || m.move !== 'on' || m.friend !== ctx.me || (m.turn !== 3 && m.turn !== 5)) return null;
       const needs = THREAD.needsBond[m.turn];
-      return checkOf(DICE.askMoreNeed, [
-        [bond(ctx.w, m.owner, ctx.me) < needs, `you’re not close enough yet (♥${needs})`, DICE.tooSoon],
+      return checkOf([
+        [true, 'they want to tell you', 1],
+        [bond(ctx.w, m.owner, ctx.me) < needs, `you’re not close enough yet (♥${needs})`, -3],
         [ctx.c.private || ctx.c.members.length === 2, 'it’s just the two of you', 1],
       ]);
     },
@@ -510,9 +534,22 @@ export const CARDS: Record<string, CardDef> = {
     targets: (ctx) => others(ctx),
     // It lands more easily on someone lower down, and less with their friends watching.
     check: (ctx, t) =>
-      checkOf(DICE.need, [
-        [ctx.w.standing[ctx.me] > ctx.w.standing[t], `you’re more popular than them (⭐${ctx.w.standing[ctx.me]} vs their ⭐${ctx.w.standing[t]})`, 1],
-        [audience(ctx, true).some((l) => l !== t && isFriend(ctx.w, l, t)), 'their friends are here', -2],
+      checkOf([
+        [true, 'a put-down usually gets a laugh, at first', 1],
+        [
+          ctx.w.standing[ctx.me] > ctx.w.standing[t],
+          `you’re more popular than them (⭐${ctx.w.standing[ctx.me]} vs their ⭐${ctx.w.standing[t]})`,
+          1,
+          { on: 'popularity', of: t, ifWhy: 'if you’re more popular than them' },
+        ],
+        [
+          ctx.w.standing[t] > ctx.w.standing[ctx.me],
+          `they’re more popular than you (⭐${ctx.w.standing[t]} vs your ⭐${ctx.w.standing[ctx.me]})`,
+          -2,
+          { on: 'popularity', of: t, ifWhy: 'if they’re more popular than you' },
+        ],
+        [audience(ctx, true).some((l) => l !== t && isFriend(ctx.w, l, t)), 'their friends are here', -2, { on: 'friends', of: t, ifWhy: 'if any of their friends are here' }],
+        [P(ctx, t).personality.N === -1, 'they’re laid-back: they shrug it off', -2, { on: 'personality', of: t, ifWhy: 'if they’re laid-back, they shrug it off' }],
       ]),
     // When it lands, it works at once: what it costs you comes later (standing up to you, and gossip).
     // When it falls flat, it still hurts them, and you just look mean.
@@ -533,7 +570,7 @@ export const CARDS: Record<string, CardDef> = {
         // ...unless it fell flat.
         flat.respect.push({ from: l, to: ctx.me, d: BULLYING.flatRespect });
       }
-      return rolled(CARDS.putdown.check!(ctx, t, '')!, landed, flat);
+      return settled(CARDS.putdown.check!(ctx, t, '')!, landed, flat);
     },
   },
 
@@ -593,7 +630,7 @@ function threadOutcomes(ctx: Ctx, m: ThreadMove, check: Check | null): Outcome[]
     if (check) {
       const flat = noEffects();
       flat.bond.push({ ...pair, d: THREAD.tooSoonBond });
-      return rolled(check, fx, flat);
+      return settled(check, fx, flat);
     }
   } else if (m.move === 'wrap') fx.bond.push({ ...pair, d: THREAD.wrapBond });
   else if (m.move === 'tooSoon') fx.bond.push({ ...pair, d: THREAD.tooSoonBond });

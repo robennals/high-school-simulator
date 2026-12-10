@@ -394,6 +394,8 @@ button.big {
 }
 
 .person-card {
+  position: relative;
+  overflow: hidden;
   display: flex;
   gap: 8px;
   align-items: flex-start;
@@ -2020,91 +2022,6 @@ body.coaching .panel {
   color: var(--muted);
 }
 
-/* ---------------- dice */
-
-.card-check {
-  font-size: 0.75em;
-  color: #3d3a33;
-}
-
-.card-check .mod.up {
-  color: #2e8b57;
-}
-
-.card-check .mod.down {
-  color: #b23b3b;
-}
-
-.card-check .odds {
-  color: var(--muted);
-}
-
-.line .roll {
-  font-size: 0.85em;
-  font-weight: bold;
-  white-space: nowrap;
-}
-
-.line .roll.landed {
-  color: #2e8b57;
-}
-
-.line .roll.flat {
-  color: #b23b3b;
-}
-
-/* What someone is likely to say (table rules): a line per card, with a bar for its chance. */
-.likely {
-  margin-top: 4px;
-}
-
-.likely-row {
-  display: grid;
-  grid-template-columns: 1fr 60px 30px;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.72em;
-  line-height: 1.3;
-}
-
-.likely-name {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.likely-bar {
-  height: 6px;
-  background: #eee6d6;
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-.likely-fill {
-  display: block;
-  height: 100%;
-  background: var(--belong);
-}
-
-.likely-share {
-  text-align: right;
-  color: var(--muted);
-}
-
-.likely-more {
-  font-size: 0.7em;
-  padding: 0 6px;
-  border: none;
-  box-shadow: none;
-  background: none;
-  color: var(--belong);
-  cursor: pointer;
-}
-
-.card-check .mod {
-  padding-left: 6px;
-}
-
 .warn {
   color: #b23b3b;
 }
@@ -2133,4 +2050,95 @@ body.coaching .panel {
 
 .like-fill.cool {
   background: #d9483b;
+}
+
+/* ---------------- what you know about someone (the fog of war) */
+
+.person-card[role='button'] {
+  cursor: pointer;
+}
+
+.person-card[role='button']:hover {
+  border-color: var(--belong);
+}
+
+.personality {
+  font-weight: normal;
+  font-style: italic;
+  color: #6b5b8a;
+}
+
+.tie-graph {
+  display: block;
+  margin: 4px auto;
+}
+
+ul.ties {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 12px;
+  font-size: 0.9em;
+}
+
+.tie.friend {
+  color: #2f9e6e;
+}
+
+.tie.neutral {
+  color: #e8912d;
+}
+
+.tie.cool {
+  color: #d9483b;
+}
+
+/* ---------------- who you're talking to, and how much they like you */
+
+.like-bar.like-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  margin: 0;
+  border-radius: 0;
+}
+
+.person-card:has(.like-top) {
+  padding-top: 10px;
+}
+
+.person-card.selected {
+  border-color: var(--belong);
+  background: #eef4ff;
+  box-shadow: 0 0 0 2px var(--belong);
+}
+
+.person-more {
+  position: absolute;
+  top: 8px;
+  right: 4px;
+  padding: 0 4px;
+  border: none;
+  box-shadow: none;
+  background: none;
+  color: var(--belong);
+  font-size: 1em;
+  cursor: pointer;
+}
+
+.talking-to {
+  color: var(--muted);
+  font-size: 0.9em;
+  text-transform: none;
+  letter-spacing: normal;
+  margin-right: auto;
+}
+
+.card.flat {
+  opacity: 0.75;
+}
+
+.card-blurb.depends {
+  font-style: italic;
 }
