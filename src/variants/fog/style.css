@@ -1,0 +1,98 @@
+/* Fog: styles only this variant's screens use. The shared ones are in src/game/style.css. */
+
+/* The like bar sits along the top edge of a person card, and the ⓘ button in its corner. */
+.person-card {
+  position: relative;
+  overflow: hidden;
+}
+
+/* ---------------- what you know about someone (the fog of war) */
+
+.person-card[role='button'] {
+  cursor: pointer;
+}
+
+.person-card[role='button']:hover {
+  border-color: var(--belong);
+}
+
+.personality {
+  font-weight: normal;
+  font-style: italic;
+  color: #6b5b8a;
+}
+
+.tie-graph {
+  display: block;
+  margin: 4px auto;
+}
+
+ul.ties {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 12px;
+  font-size: 0.9em;
+}
+
+.tie.friend {
+  color: #2f9e6e;
+}
+
+.tie.neutral {
+  color: #e8912d;
+}
+
+.tie.cool {
+  color: #d9483b;
+}
+
+/* ---------------- who you're talking to, and how much they like you */
+
+.like-bar.like-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  margin: 0;
+  border-radius: 0;
+}
+
+.person-card:has(.like-top) {
+  padding-top: 10px;
+}
+
+.person-card.selected {
+  border-color: var(--belong);
+  background: #eef4ff;
+  box-shadow: 0 0 0 2px var(--belong);
+}
+
+.person-more {
+  position: absolute;
+  top: 8px;
+  right: 4px;
+  padding: 0 4px;
+  border: none;
+  box-shadow: none;
+  background: none;
+  color: var(--belong);
+  font-size: 1em;
+  cursor: pointer;
+}
+
+.talking-to {
+  color: var(--muted);
+  font-size: 0.9em;
+  text-transform: none;
+  letter-spacing: normal;
+  margin-right: auto;
+}
+
+.card.flat {
+  opacity: 0.75;
+}
+
+.card-blurb.depends {
+  font-style: italic;
+}
