@@ -30,7 +30,7 @@ for (let i = 0; i < count; i++) {
   const c = runConvo(w, members, [], 10, { private: members.length === 2 });
   const name = (id: number) => w.people[id].name.replace(/ (\S)\S*$/, ' $1.');
   console.log(`\n--- ${members.map(name).join(', ')}`);
-  transcript(w, c).forEach((s, j) => {
+  transcript(c).forEach((s, j) => {
     const { card, success, thread } = c.plays[j];
     const how = card === 'standup' ? (success ? ', it works' : ', it fails') : card === 'joke' && !success ? ', it flops' : '';
     const step = !thread ? '' : thread.move === 'on' ? (thread.turn < 0 ? ', thread' : `, thread ${thread.turn}`) : typeof thread.move === 'number' ? ', miss' : `, ${thread.move}`;

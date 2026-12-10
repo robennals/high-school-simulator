@@ -2,9 +2,9 @@
  * The world for the card rules: making the school, reading and changing Bond and Respect, and
  * applying a card's effects by the printed rules (first impressions, the depth rule, taking sides).
  */
-import { ABILITIES, ABILITY_BUDGET, ABILITY_MAX_POINTS, HERITAGES, INTERESTS, LOOKS, LOOK_SHIRT_TOPICS, OPINION_TOPICS, type Ability, type Look } from '../sim/content';
+import { ABILITIES, ABILITY_BUDGET, ABILITY_MAX_POINTS, HERITAGES, INTERESTS, LOOKS, OPINION_TOPICS, type Ability, type Look } from '../sim/content';
 import { Rng, clamp } from '../sim/rng';
-import { BOND_MAX, BOND_MIN, CASUAL_CAP, ENERGY_MAX, ENERGY_WAKE, LEVEL, RESPECT_MAX, RESPECT_MIN, RESPECT_START } from './rules';
+import { BOND_MAX, BOND_MIN, CASUAL_CAP, EDGY_STATUS_HUNGRY, ENERGY_MAX, ENERGY_WAKE, LEVEL, RESPECT_MAX, RESPECT_MIN, RESPECT_START } from './rules';
 import { THREADS } from './threads.data';
 import type { Person, Personality, Quality, Side, World } from './types';
 
@@ -141,7 +141,8 @@ export function applyEffects(w: World, fx: Effects, actor: number, present: numb
         if (p === actor || p === victim) continue;
         const pv = bond(w, p, victim);
         if (pv >= LEVEL.friends) setBond(w, actor, p, bond(w, actor, p) - 1);
-        else if (pv <= -3) setBond(w, actor, p, bond(w, actor, p) + 1);
+        // Liking someone for being against who you can't stand is casual: it can't make you Friends.
+        else if (pv <= -3) setBond(w, actor, p, Math.min(bond(w, actor, p) + 1, Math.max(bond(w, actor, p), CASUAL_CAP)));
       }
     }
   }
@@ -167,15 +168,14 @@ function randomPersonality(rng: Rng): Personality {
   const a = rng.pick(QUALITIES);
   let b = rng.pick(QUALITIES);
   while (b === a) b = rng.pick(QUALITIES);
-  return {
-    E: side(rng, 0.35, 0.35),
-    A: side(rng, 0.4, 0.25),
-    C: side(rng, 0.35, 0.35),
-    N: side(rng, 0.35, 0.35),
-    O: side(rng, 0.35, 0.35),
-    statusDrive: rng.pick([0, 1, 1, 2] as const),
-    admires: [a, b],
-  };
+  const E = side(rng, 0.35, 0.35);
+  const A = side(rng, 0.4, 0.25);
+  const C = side(rng, 0.35, 0.35);
+  const N = side(rng, 0.35, 0.35);
+  const O = side(rng, 0.35, 0.35);
+  // Edgy students are often status-hungry too: that's the bully's personality.
+  const statusDrive = A === -1 && rng.chance(EDGY_STATUS_HUNGRY) ? 2 : rng.pick([0, 1, 1, 2] as const);
+  return { E, A, C, N, O, statusDrive, admires: [a, b] };
 }
 
 /** A random 12-point buy, max 5 per ability. */
@@ -222,16 +222,15 @@ export function createWorld(opts: WorldOptions): World {
     const opinions = new Int8Array(OPINION_TOPICS.length);
     for (let t = 0; t < opinions.length; t++) opinions[t] = clamp(Math.round(rng.normal(0, 1.1)), -2, 2);
     const look = lookFor(rng, abilities, personality);
-    // A fan shirt about something they love that goes with their look; otherwise by personality.
-    const fanTopics = LOOK_SHIRT_TOPICS[look].filter((t) => opinions[t] === 2);
-    const shirtStyle = fanTopics.length && rng.chance(0.4) ? 'fan' : personality.E === 1 && rng.chance(0.4) ? 'graphic' : (personality.E === -1 || personality.N === 1) && rng.chance(0.4) ? 'hoodie' : 'plain';
+    // Outgoing people are likelier to wear a shirt with a conversation prompt.
+    const prompt = rng.chance(0.3 + 0.2 * personality.E);
     people.push({
       id,
       name: `${rng.pick(gender === 'boy' ? heritage.boys : heritage.girls)} ${rng.pick(heritage.last)}`,
       gender,
       feeder: rng.int(FEEDERS),
       look,
-      shirt: { style: shirtStyle, topic: shirtStyle === 'fan' ? rng.pick(fanTopics) : null },
+      shirt: { prompt },
       personality,
       abilities,
       interests,
@@ -247,17 +246,20 @@ export function createWorld(opts: WorldOptions): World {
       openUpsThisWeek: 0,
       favors: new Map(),
       used: new Map(),
-      earned: new Map(),
+      dropped: new Set(),
       practiceProgress: 0,
       lastEvening: null,
       phoneNights: 0,
       lastRumor: -99,
       meanCostUntil: -1,
       romantic: rng.chance(0.6),
+      skin: 0,
+      hair: 0,
     });
   }
   const w: World = {
     rng,
+    playerId: -1,
     n,
     people,
     day: 0,
@@ -285,6 +287,12 @@ export function createWorld(opts: WorldOptions): World {
     claims: new Map(),
     hangouts: [],
   };
+  // How everyone looks, from a stream of its own so it doesn't change anything else.
+  const looks = new Rng(opts.seed ^ 0x5eed);
+  for (const p of people) {
+    p.skin = looks.int(5);
+    p.hair = looks.int(6);
+  }
   // Middle-school friendships: people from the same school already know each other — a few as Close
   // friends, many as Friendly faces.
   for (let a = 0; a < n; a++)

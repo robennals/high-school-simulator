@@ -377,6 +377,7 @@ export const THREADS: readonly Thread[] = [
   },
   {
     id: 'books-lunch',
+    tellerFriendsAtMost: 1,
     entry: { card: 'talk', interest: 'books' },
     facts: 'Reads a book at lunch every day, partly so it doesn’t look like they’re sitting alone.',
     turns: [
@@ -418,6 +419,7 @@ export const THREADS: readonly Thread[] = [
   },
   {
     id: 'ask-place',
+    tellerFriendsAtMost: 1,
     entry: { card: 'ask', question: 'What do you think of this place so far?' },
     facts: 'Moved to a new town over the summer and misses being somewhere where everyone knew them.',
     turns: [
@@ -664,6 +666,7 @@ export const THREADS: readonly Thread[] = [
   },
   {
     id: 'open-lonely',
+    tellerFriendsAtMost: 0,
     entry: { card: 'openup' },
     facts: 'Has people to sit with and talk to at school, but no one feels like a real friend yet.',
     turns: [
