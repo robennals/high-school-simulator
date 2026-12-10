@@ -1,14 +1,25 @@
 /** The title screen, the how-to-play guide, and the about screen. */
+import type { Start, VariantEntry } from '../variants/variant';
 import { colorLooks } from './looks';
 import { RULES, type ChapterId } from './rules';
 import { fill, h } from './ui';
 
 export const VERSION = 'Early prototype · v0.1';
 
-export type TitleChoice = 'continue' | 'new' | 'tutorial';
+/** How to start, or a different variant to switch to. */
+export type TitleChoice = Start | { variant: string };
 
-/** The title screen. `saved` names a saved game to offer to carry on, if there is one. */
-export function titleScreen(root: HTMLElement, saved: string | null = null): Promise<TitleChoice> {
+/** The variants to choose between, and which one is chosen. */
+export interface VariantPick {
+  variants: readonly VariantEntry[];
+  current: string;
+}
+
+/**
+ * The title screen. `saved` names a saved game to offer to carry on, if there is one. Picking a
+ * different variant resolves with it, so the caller can load it and show the screen again.
+ */
+export function titleScreen(root: HTMLElement, saved: string | null, pick: VariantPick): Promise<TitleChoice> {
   return new Promise((resolve) => {
     const show = () =>
       fill(
@@ -31,11 +42,25 @@ export function titleScreen(root: HTMLElement, saved: string | null = null): Pro
             h('button', { class: 'menu-btn', onclick: () => showHowToPlay(root, show) }, 'How to Play'),
             h('button', { class: 'menu-btn', onclick: () => overlay(root, about(), show) }, 'About'),
           ),
+          variantPicker(pick, (variant) => resolve({ variant })),
           h('div', { class: 'version' }, VERSION),
         ),
       );
     show();
   });
+}
+
+/** A row of chips to choose which variant of the rules to play, with what's different about the chosen one. */
+function variantPicker(pick: VariantPick, choose: (id: string) => void): HTMLElement | null {
+  if (pick.variants.length < 2) return null;
+  const current = pick.variants.find((v) => v.id === pick.current);
+  return h(
+    'div',
+    { class: 'variant-pick' },
+    h('span', { class: 'variant-label' }, 'Rules:'),
+    ...pick.variants.map((v) => h('button', { class: `chip${v.id === pick.current ? ' on' : ''}`, onclick: () => v.id !== pick.current && choose(v.id) }, v.name)),
+    current ? h('div', { class: 'variant-blurb' }, current.blurb) : null,
+  );
 }
 
 /** Show a full-screen card over the current screen, with a Back button. */

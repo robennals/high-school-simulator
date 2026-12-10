@@ -10,11 +10,11 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "realism": "node --import tsx src/headless/realism.ts",
-    "cards": "node --import tsx src/headless/cards-sim.ts",
-    "talk": "node --import tsx src/headless/cards-talk.ts",
-    "threads": "node --import tsx src/headless/cards-threads.ts",
-    "play-bots": "node --import tsx src/headless/cards-play.ts",
-    "profile-balance": "node --import tsx src/headless/profile-balance.ts"
+    "cards": "node --import tsx src/headless/variant.ts cards-sim",
+    "talk": "node --import tsx src/headless/variant.ts cards-talk",
+    "threads": "node --import tsx src/headless/variant.ts cards-threads",
+    "play-bots": "node --import tsx src/headless/variant.ts cards-play",
+    "profile-balance": "node --import tsx src/headless/variant.ts profile-balance"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

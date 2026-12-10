@@ -33,7 +33,7 @@ skill the game teaches. This is the one exception to "every card prints exactly 
 
 ## The numbers
 
-All in `THREAD` in `src/cards/rules.ts`.
+All in `THREAD` in `src/variants/<variant>/cards/rules.ts`.
 
 | Turn | Who | What | Bond | Needs |
 | --- | --- | --- | --- | --- |
@@ -57,7 +57,7 @@ All in `THREAD` in `src/cards/rules.ts`.
 
 ## The content
 
-- **Canned and pre-computed.** The threads are data in `src/cards/threads.data.ts`. Nothing calls a
+- **Canned and pre-computed.** The threads are data in `src/variants/<variant>/cards/threads.data.ts`. Nothing calls a
   model while the game runs, and there is no generation code in the repo.
 - **How it's written:** by a Claude Code Haiku subagent working to a style guide, then a structural
   check, then a person reads it. The same checks run as tests.
