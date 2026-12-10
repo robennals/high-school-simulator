@@ -1,15 +1,11 @@
-/** Entry point: title screen → profile → loading → the game (on the card rules, src/play). */
+/** Entry point: title screen → the chosen variant of the game (src/variants), which takes it from there. */
 import { runDay, seatLunch } from '../sim/day';
 import { createWorld } from '../sim/generate';
-import { chooseProfile } from '../play/profile';
-import { CardGame } from '../play/game';
-import { CARD_TIPS, CARD_WELCOME } from '../play/tips';
-import { loadGame } from '../play/save';
+import { VARIANTS, variantById } from '../variants';
 import { titleSpots } from './places';
 import { SchoolScene } from './scene';
 import { wireButtonSounds } from './sfx';
-import { loadingScreen, titleScreen } from './title';
-import { Coach, showWelcome } from './tutorial';
+import { titleScreen } from './title';
 
 const ui = document.getElementById('ui')!;
 const sceneEl = document.getElementById('scene')!;
@@ -25,38 +21,25 @@ function backdrop(): SchoolScene {
   return scene;
 }
 
-const nextFrame = () => new Promise((r) => setTimeout(r, 60));
+/** Which variant to play: ?variant= in the address, else the one picked last time, else the default. */
+const VARIANT_KEY = 'variant';
+function firstVariant(): string {
+  return new URLSearchParams(location.search).get('variant') ?? localStorage.getItem(VARIANT_KEY) ?? VARIANTS[0].id;
+}
 
 async function start() {
   const scene = backdrop();
+  let entry = variantById(firstVariant());
   for (;;) {
     document.body.className = 'title';
-    const saved = await loadGame().catch(() => null);
-    const choice = await titleScreen(ui, saved?.label ?? null);
-    if (choice === 'continue' && saved) {
-      document.body.className = '';
-      loadingScreen(ui, 'Opening your school…');
-      await nextFrame();
-      await new CardGame(ui, scene, { save: saved }, new Coach(false, CARD_TIPS)).run();
-      return;
+    const variant = await entry.load();
+    const choice = await titleScreen(ui, await variant.saved(), { variants: VARIANTS, current: entry.id });
+    if (typeof choice === 'object') {
+      entry = variantById(choice.variant);
+      localStorage.setItem(VARIANT_KEY, entry.id);
+      continue;
     }
-    // In the tutorial, a coach explains each thing the first time you meet it.
-    const coach = new Coach(choice === 'tutorial', CARD_TIPS);
-    if (choice === 'tutorial') await showWelcome(CARD_WELCOME);
-    document.body.className = 'creating';
-    const setup = await chooseProfile(ui, coach);
-    if (!setup) {
-      coach.dispose();
-      continue; // back to the title screen
-    }
-    document.body.className = '';
-    loadingScreen(ui, 'Building your school…');
-    await nextFrame();
-    // ?npcs=table runs your conversations on the table rules: only you roll, the others draw from their decks.
-    const npcs = new URLSearchParams(location.search).get('npcs') === 'table' ? 'table' : 'ai';
-    const game = new CardGame(ui, scene, { profile: setup, npcs }, coach);
-    await game.run();
-    return;
+    if ((await variant.play(ui, scene, choice)) === 'played') return;
   }
 }
 

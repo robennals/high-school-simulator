@@ -283,7 +283,7 @@ as listeners for cards marked *public*.
 - **Either way:** Bond −2 between you and the bully, and, right after a
   put-down, the victim's Bond +3 with you.
 
-The numbers are all in one table, `BULLYING` in `src/cards/rules.ts`.
+The numbers are all in one table, `BULLYING` in `src/variants/<variant>/cards/rules.ts`.
 
 ## 7. Who you are, as cards
 
