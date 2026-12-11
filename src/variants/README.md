@@ -13,6 +13,8 @@ side by side. You pick one on the title screen (it's remembered), or with `?vari
 |---|---|
 | `fog` | You find out what people are like by talking to them. No dice: a card lands if what helps outweighs what hurts. |
 | `dice` | The game as in PR #11: everyone's personality shown from the start, cards settled by two dice. |
+| `circles` | A different game on its own small world model: groups, ranks and factions. You join clusters and play short sequences of moves, and rise by being liked. See [the design](../../docs/design/circles-variant.md). Its bots check the lessons: `pnpm play-bots --variant circles`. Browser check: `node e2e/circles-check.mjs <url> <dir>`. |
+| `hallways` | Circles played as an RPG: walk your character up to groups, and talk to them in turn-based battles of social moves. Groups have names and looks, and people warm to people who dress like them. See [the design](../../docs/design/hallways-variant.md). Bots: `pnpm play-bots --variant hallways`. Browser check: `node e2e/hallways-check.mjs <url> <dir>`. |
 
 ## Trying a new idea
 

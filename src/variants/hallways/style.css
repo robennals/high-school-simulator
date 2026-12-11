@@ -1,0 +1,882 @@
+/* Hallways: its own screens cover the 3D school. The shared styles are in src/game/style.css. */
+
+body.hallways #ui {
+  overflow-y: auto;
+  background: #f6f1e7;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ---------------- layout */
+
+.h-screen {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 12px 18px 30px;
+}
+
+.h-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  background: white;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.h-when {
+  font-weight: bold;
+}
+
+.h-energy .dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 3px;
+  border-radius: 50%;
+  border: 1.5px solid var(--move);
+}
+
+.h-energy .dot.on {
+  background: var(--move);
+}
+
+.h-mine {
+  flex: 1;
+}
+
+.h-noticed {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.h-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  gap: 16px;
+  margin-top: 12px;
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .h-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------- a person */
+
+.p-name {
+  font-weight: bold;
+}
+
+.p-gender {
+  margin-left: 5px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.72em;
+  font-weight: normal;
+  vertical-align: middle;
+}
+
+.p-gender.boy {
+  background: #dcebff;
+  color: #2a5ea8;
+}
+
+.p-gender.girl {
+  background: #ffe1ef;
+  color: #a8306b;
+}
+
+.p-chip {
+  display: inline-block;
+  margin: 2px 4px 2px 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: white;
+  font-size: 0.78em;
+  white-space: nowrap;
+}
+
+.p-personality {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: #fff1c9;
+  border: 1px solid #e3c25a;
+  color: #6b5210;
+  font-size: 0.75em;
+}
+
+.p-clothes {
+  font-size: 0.8em;
+  color: var(--muted);
+}
+
+.p-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+
+.p-prop {
+  color: #7a5c12;
+}
+
+.p-heart {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  font-size: 0.8em;
+  font-weight: bold;
+}
+
+.p-heart.unknown {
+  color: var(--stall);
+}
+
+.p-bar {
+  position: relative;
+  display: inline-block;
+  width: 60px;
+  height: 8px;
+  border-radius: 4px;
+  background: #e7e2d6;
+  overflow: hidden;
+}
+
+.p-heart.wide .p-bar {
+  width: 120px;
+  height: 10px;
+}
+
+.p-bar::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.p-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  transition: all 0.5s ease;
+}
+
+.p-fill.pos,
+.p-num.pos {
+  background: var(--warm);
+}
+
+.p-fill.neg {
+  background: var(--edge);
+}
+
+.p-num.pos {
+  background: none;
+  color: var(--warm);
+}
+
+.p-num.neg {
+  color: var(--edge);
+}
+
+.p-summary {
+  padding: 4px 0;
+  border-bottom: 1px dashed #e4dccb;
+}
+
+.p-summary.clickable {
+  cursor: pointer;
+}
+
+.p-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ---------------- the schoolyard */
+
+.h-stage {
+  position: relative;
+}
+
+.y-title {
+  font-weight: bold;
+  font-size: 1.2em;
+  margin-bottom: 6px;
+}
+
+.y-canvas {
+  display: block;
+  width: 100%;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  cursor: crosshair;
+}
+
+.y-hint {
+  margin-top: 8px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: white;
+  border: 2px solid var(--stall);
+  display: inline-block;
+}
+
+.y-hint.ready {
+  border-color: var(--move);
+  background: #fff4d6;
+  font-weight: bold;
+}
+
+.y-wait {
+  margin-left: 10px;
+}
+
+.y-near {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.y-cluster {
+  background: white;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  padding: 6px 12px;
+}
+
+.y-cluster.ready {
+  border-color: var(--move);
+  box-shadow: 0 0 0 3px rgba(217, 154, 30, 0.35);
+}
+
+.y-cluster-title {
+  font-size: 0.75em;
+  font-weight: bold;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ---------------- a conversation, as a battle */
+
+.b-battle {
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  background: white;
+}
+
+.b-battle.busy .b-menu {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.b-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 14px;
+  background: var(--ink);
+  color: white;
+}
+
+.b-round {
+  font-size: 0.8em;
+  font-weight: bold;
+  text-transform: uppercase;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+
+.b-banner {
+  font-size: 1.15em;
+}
+
+.b-banner.fresh {
+  animation: b-slide 0.4s ease-out;
+}
+
+.b-banner.quiet {
+  opacity: 0.7;
+}
+
+.b-who {
+  font-weight: bold;
+  color: #ffd43b;
+}
+
+.b-move {
+  font-weight: bold;
+  letter-spacing: 0.5px;
+}
+
+@keyframes b-slide {
+  from {
+    transform: translateX(-30px);
+    opacity: 0;
+  }
+}
+
+/* The arena: sky above, ground below, like a stage. Each period has its own colours. */
+.b-arena {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34% 1fr;
+  align-items: end;
+  min-height: 400px;
+  padding: 10px 20px 18px;
+  background: linear-gradient(180deg, #bfe0ff 0%, #e7f4ff 52%, #b9c2cc 52%, #a7b0ba 100%);
+}
+
+.place-1 .b-arena {
+  background: linear-gradient(180deg, #f6e4c4 0%, #fbf1df 52%, #d7b98c 52%, #c9a875 100%);
+}
+
+.place-2 .b-arena {
+  background: linear-gradient(180deg, #a9dcff 0%, #e2f4ff 52%, #93c574 52%, #7fb35f 100%);
+}
+
+.b-us {
+  display: flex;
+  justify-content: center;
+}
+
+.b-them {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 4px 10px;
+}
+
+/* Every other person stands a little further back, so a group reads as a crowd, not a line. */
+.b-them .b-fighter:nth-child(even) {
+  transform: translateY(-26px);
+}
+
+.b-fighter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+}
+
+.b-fighter.me {
+  cursor: default;
+}
+
+.b-plate {
+  min-width: 150px;
+  max-width: 190px;
+  padding: 4px 8px;
+  margin-bottom: 4px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  font-size: 0.88em;
+  text-align: center;
+}
+
+.b-plate .p-chip {
+  font-size: 0.72em;
+}
+
+.b-plate .p-heart {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 0;
+}
+
+.b-plate .p-clothes {
+  display: block;
+  font-size: 0.75em;
+  line-height: 1.25;
+}
+
+.b-fighter.targeted .b-plate {
+  border-color: var(--belong);
+  box-shadow: 0 0 0 3px rgba(61, 123, 217, 0.35);
+}
+
+.b-body {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.b-body canvas {
+  animation: b-breathe 2.4s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.6s);
+}
+
+@keyframes b-breathe {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+/* Stepping forward to make a move: you lunge right, they lunge left. */
+.b-fighter.acting .b-body canvas {
+  animation: b-lunge-left 0.75s ease-out;
+}
+
+.b-fighter.me.acting .b-body canvas {
+  animation: b-lunge-right 0.75s ease-out;
+}
+
+@keyframes b-lunge-left {
+  35% {
+    transform: translateX(-38px) translateY(-14px) scale(1.06);
+  }
+}
+
+@keyframes b-lunge-right {
+  35% {
+    transform: translateX(60px) translateY(-14px) scale(1.06);
+  }
+}
+
+.b-fighter.hit:not(.acting) .b-body canvas {
+  animation: b-shake 0.5s ease-in-out 0.25s;
+}
+
+@keyframes b-shake {
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}
+
+.b-arrow {
+  display: none;
+  position: absolute;
+  top: -20px;
+  color: var(--belong);
+  font-size: 1.2em;
+  animation: b-bounce 0.8s ease-in-out infinite;
+}
+
+.b-fighter.targeted .b-arrow {
+  display: block;
+}
+
+@keyframes b-bounce {
+  50% {
+    transform: translateY(5px);
+  }
+}
+
+.b-fx {
+  position: absolute;
+  top: 10px;
+  z-index: 2;
+  font-size: 2.6em;
+  pointer-events: none;
+  animation: b-burst 0.9s ease-out forwards;
+}
+
+@keyframes b-burst {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  30% {
+    transform: scale(1.3);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-40px) scale(1);
+    opacity: 0;
+  }
+}
+
+.b-pop {
+  position: absolute;
+  top: 30px;
+  right: -16px;
+  z-index: 2;
+  font-weight: bold;
+  font-size: 1.5em;
+  text-shadow: 0 2px 0 white;
+  animation: b-pop 0.9s ease-out forwards;
+}
+
+.b-pop.pos {
+  color: var(--warm);
+}
+
+.b-pop.neg {
+  color: var(--edge);
+}
+
+@keyframes b-pop {
+  from {
+    transform: translateY(14px) scale(1.8);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(-20px);
+  }
+}
+
+.b-energy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin: 3px 0;
+}
+
+.b-cell {
+  width: 10px;
+  height: 12px;
+  border-radius: 3px;
+  background: #eee4cf;
+  border: 1px solid #d6c7a6;
+}
+
+.b-cell.on {
+  background: var(--move);
+  border-color: #b17c12;
+}
+
+.b-energy-num {
+  margin-left: 6px;
+  font-weight: bold;
+  color: #9a6c10;
+  font-size: 0.85em;
+}
+
+/* The panel under the arena: what just happened on the left, your moves on the right. */
+.b-panel {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 14px;
+  padding: 12px 14px;
+  border-top: 3px solid var(--ink);
+  background: #fffaf0;
+}
+
+.b-log {
+  font-size: 0.88em;
+}
+
+.b-log .latest {
+  font-weight: bold;
+}
+
+.b-changes {
+  margin-top: 6px;
+  font-size: 0.85em;
+}
+
+.b-changes .pos {
+  color: var(--warm);
+}
+
+.b-changes .neg {
+  color: var(--edge);
+}
+
+.b-section + .b-section {
+  margin-top: 8px;
+}
+
+.b-section-title {
+  font-size: 0.72em;
+  font-weight: bold;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.b-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.b-leave {
+  margin-top: 10px;
+}
+
+.b-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+}
+
+.b-icon {
+  font-size: 1.25em;
+}
+
+.b-cost {
+  margin-left: 4px;
+  font-size: 0.8em;
+  letter-spacing: -2px;
+}
+
+.b-cost.free {
+  color: var(--muted);
+  letter-spacing: 0;
+}
+
+.b-act.answer {
+  border-color: var(--belong);
+  box-shadow: 0 2px 0 var(--belong);
+}
+
+.b-act.mean {
+  border-color: var(--edge);
+  box-shadow: 0 2px 0 var(--edge);
+}
+
+.b-act.power {
+  background: #fff4d6;
+}
+
+.b-act.known {
+  background: #e6f6ec;
+  border-color: var(--warm);
+}
+
+.b-key {
+  display: inline-block;
+  min-width: 16px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: white;
+  font-size: 0.75em;
+  text-align: center;
+}
+
+/* ---------------- what you know */
+
+.h-side {
+  position: sticky;
+  top: 10px;
+}
+
+.k-panel {
+  background: white;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  padding: 10px 12px;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+}
+
+.k-panel h3 {
+  margin: 2px 0 8px;
+}
+
+.k-group {
+  border: 1.5px solid #ddd5c4;
+  border-radius: 10px;
+  margin-bottom: 6px;
+  overflow: hidden;
+}
+
+.k-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: #faf6ee;
+  text-align: left;
+}
+
+.k-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.k-name {
+  font-weight: bold;
+  flex: 1;
+}
+
+.k-you {
+  font-size: 0.75em;
+  color: var(--belong);
+}
+
+.k-count,
+.k-caret {
+  font-size: 0.8em;
+  color: var(--muted);
+}
+
+.k-members {
+  padding: 4px 8px;
+}
+
+.k-member {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 2px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.k-member:hover {
+  background: #f3efe5;
+}
+
+.k-rank {
+  min-width: 34px;
+  font-size: 0.8em;
+  color: var(--muted);
+}
+
+.k-gap {
+  margin: 2px 0 2px 36px;
+  padding-left: 6px;
+  border-left: 2px dashed #c9bfa9;
+  font-size: 0.72em;
+  color: var(--muted);
+}
+
+.k-more {
+  margin-top: 4px;
+  font-size: 0.75em;
+  color: var(--muted);
+}
+
+.k-seen h4 {
+  margin: 10px 0 4px;
+  font-size: 0.85em;
+  color: var(--muted);
+}
+
+.k-detail {
+  position: relative;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 2px solid var(--belong);
+  border-radius: 10px;
+  background: #f4f8ff;
+}
+
+.k-close {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  padding: 0 8px;
+  box-shadow: none;
+}
+
+.k-traits .trait {
+  display: inline-block;
+  margin: 3px 6px 0 0;
+  font-size: 0.78em;
+}
+
+.k-traits .trait.unknown {
+  color: var(--stall);
+}
+
+.k-history {
+  padding-left: 18px;
+  font-size: 0.8em;
+}
+
+/* ---------------- setup and summaries */
+
+.h-setup {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.h-setup input {
+  font: inherit;
+  padding: 4px 8px;
+}
+
+.h-spin {
+  margin-left: 6px;
+  padding: 3px 10px;
+}
+
+.h-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.h-picks button.on {
+  background: #e6f6ec;
+  border-color: var(--warm);
+}
+
+.h-setup-go {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.h-summary {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.h-summary ul {
+  line-height: 1.6;
+}
+
+.h-lesson {
+  margin: 14px 0;
+  padding: 12px 16px;
+  background: #eef5ff;
+  border: 2px solid var(--belong);
+  border-radius: 12px;
+}
+
+.h-lesson h3 {
+  margin: 4px 0;
+}
+
+.h-lesson-tag {
+  color: var(--belong);
+  font-size: 0.8em;
+  font-weight: bold;
+  text-transform: uppercase;
+}
