@@ -16,24 +16,39 @@ should teach the lessons below without a lecture.
 ## What it should teach
 
 The rules and the tuning are judged against these. Each one must be something a player can *find*
-by playing, and the headless bots (see Testing) check that each one holds.
+by playing, and the headless bots (see Testing) check that each one holds. Each lesson is backed by
+research on status and influence in general, not just in schools. The studies, their limits, and the
+findings we chose not to use are in [Circles: the research behind the lessons](circles-research.md).
 
-1. **Win over the people near the top, and the rest follow.** Opinions drift down the ranks.
-2. **Being kind where others can see counts twice.** Witnesses change their view of you too.
-3. **Backing someone up builds the strongest bond, but makes an enemy** of whoever attacked them.
-4. **Attacking pays for a while, then costs you.** It gains favor with people who dislike the target
-   in the short term, and loses it later.
-5. **A takeover with too little support backfires.**
-6. **Explore early, commit later.** You can't play people well until you know them.
+1. **People watch the people everyone watches.** Win them over and your reputation travels further.
+   Opinions drift down the ranks.
+2. **Kindness others see builds your reputation.** Witnesses change their view of you too.
+3. **Standing up for someone earns their loyalty and onlookers' respect.** The attacker will remember.
+4. **Put-downs can get you noticed, but never liked or backed.** Rank and factions run on being liked,
+   so attention bought with put-downs counts for nothing.
+5. **Make your move once enough people already back you.** A bid for leadership without enough
+   support costs you.
+6. **Give to the group, and the group raises you up.**
+7. **Get to know people before you invest in them.** Finding out what you have in common is what makes
+   later effort pay. This one is partly a game-design choice: the research supports getting to know
+   people, but not the "explore, then commit" strategy itself.
+
+**Anti-social play never pays** (a firm rule). Attacking, laughing along, hitting back, and anything else
+that hurts someone must never leave the player better off, at any point in the semester, in anything
+that counts. The game is still honest that aggression gets *attention*: a visible **Noticed** count
+goes up when you put people down. That matches research showing aggressive people are often *seen as*
+popular while not being liked. Noticed feeds nothing: no rank, no invitations, no factions.
 
 ## Goals, non-goals, anti-goals
 
 - **Goals:** a playable variant on the title screen. A semester takes about 30–45 minutes. The graph
-  visibly fills in and shifts as you play. The six lessons hold in the bot runs.
+  visibly fills in and shifts as you play. The seven lessons hold in the bot runs.
 - **Non-goals (for now):** words on the moves (dialogue, card phrases), the 3D school, romance,
   grades, evenings and activities, and the weekly debrief from Fog in its full form. There's only a short
   end-of-week summary (below).
 - **Anti-goals:**
+  - **Anti-social play pays.** If adding put-downs, laughing along or hitting back to any strategy
+    ever raises its standing, at any point, it's a bug in the rules.
   - **One move repeated wins.** If spamming "compliment" or "tease" beats playing the situation, the
     game has failed even if it works.
   - **Hidden numbers decide everything.** The player must be able to see *why* something happened:
@@ -117,6 +132,8 @@ Each round:
    - **Chat with A** (1 energy): a small rise in liking, and a chance to reveal one of A's traits.
    - **Ask about A** (1): reveals one trait for sure, with a smaller rise in liking.
    - **Compliment A** (1): a bigger rise if it matches A's strength, and a small drop if it misses.
+   - **Pitch in for the group** (2): when most of the cluster are from one group. You do something
+     for the group as a whole (lesson 6).
    - **Tease A** (1): an attack by you, with the attack rules below.
    - **Bid for head** of a group (0): only when its head is in the cluster (see Rank).
    - **Start your own group** (0): only when the conditions in Factions hold.
@@ -144,27 +161,37 @@ arrow on the graph, and the end-of-week summary explains the biggest ones.
 | Help (2 energy) | +12 | +18 if it's their strength area |
 | Admire | +4 to the person showing off | |
 | Back up B (2 energy) | B +20, attacker −15 | the strongest single bond move (lesson 3) |
-| Laugh along | B −10, attacker +6 | |
+| Laugh along | B −10, attacker +2 | an attack by you on B, under the attack rules |
 | Go along with the head | head +5 | lower ranks see you as a follower: none of them gain |
 | Push back on the head | head −8 | others +3 each, if they like the head less than they like you |
+| Pitch in | +4 from each group member present, +2 from each one absent | lesson 6 |
 | Tease A | A −15 | see the attack rules |
 
 ### The witness rule (lesson 2)
 
 When X is friendly to Y in front of witness W, W's liking of X moves by `k × L[W][Y] / 100` (k ≈ 4):
 being kind to someone W likes raises W's view of you, and being kind to someone W dislikes lowers it.
-When X attacks Y, W's liking of X moves by `−k × L[W][Y] / 100`. That's the short-term gain from
-attacking someone a witness dislikes.
+When X attacks Y, witnesses who like Y lower their liking of X by `k × L[W][Y] / 100`. Witnesses who
+dislike Y gain **nothing** (they notice, but don't warm to you), and every witness with niceness above 0
+loses a further 2.
 
 ### Attack rules (lesson 4)
 
-- **The short term:** the witness rule above.
-- **The long term:** each attack adds to the attacker's hidden **meanness** (it decays by 1 a week).
+- **What an attack gains:** +1 Noticed per witness, and nothing else.
+- **What it costs, right away:** the target's liking, plus the witness rule above. It never gains liking
+  from anyone, so it can never pay in the short term.
+- **What it costs, later:** each attack adds to the attacker's hidden **meanness** (it decays by 1 a week).
   Every night, everyone with niceness above 0 who has *seen or heard of* the attacks lowers their liking
   of the attacker in proportion to meanness. People hear about an attack when a witness is in a cluster
   with them on a later day.
 - **The target's friends** (anyone with liking for the target above 40) lose 10 liking for the attacker
   when they hear.
+- **Leaders who rule by fear are fragile.** The people in the game who attack a lot can still become
+  head, but their members like them less. So bids and splits against them succeed more often. Research
+  shows followers band together against bossy leaders (Boehm 1993), and leaders like that work to stop
+  those alliances forming (Case & Maner 2014).
+- **Hitting back** is an attack like any other. **Laughing it off** is always the best answer for
+  standing (my call).
 
 ## Opinions drift down the ranks (lesson 1)
 
@@ -221,7 +248,7 @@ by 40, and anyone who stayed drops by 10. The people in the game can split group
 
 - **End of week:** a short summary. It shows the 3–5 biggest changes in how people feel about you,
   each with its cause. It also shows takeovers and splits that happened anywhere, and at most one
-  **lesson unlocked**: the first time one of the six lessons clearly mattered to you, in a sentence that
+  **lesson unlocked**: the first time one of the seven lessons clearly mattered to you, in a sentence that
   explains what just happened ("Maya is Drama's head. Since she started liking you, the rest of Drama
   have warmed to you too.").
 - **End of semester:** the groups you lead, your best rank in each group, your close friends (♥ ≥ 60),
@@ -245,7 +272,7 @@ by 40, and anyone who stayed drops by 10. The people in the game can split group
 **How the bots compare players** (my call): with no single winning score in the game, the bots use a
 **standing** measure. It's each group's rank as a fraction (top = 1, bottom = 0), summed over your
 groups, plus 1 per group you lead, plus friends (♥ ≥ 60) minus enemies (♥ ≤ −40), divided by 10. Lesson
-4 is checked on standing after week 1 and after week 4. Lesson 3 is checked on single moves, not on
+4 is checked on standing at the end of every week. Lesson 3 is checked on single moves, not on
 standing.
 
 - **Unit tests** for each rule: the witness rule, the drift down the ranks, rank sorting, bids, splits,
@@ -258,11 +285,14 @@ standing.
     better.
   - **Backing someone up gives the biggest jump in one person's liking** (lesson 3), and creates
     the most enemies per move.
-  - **The attacker is ahead after week 1 and behind by week 4** (lesson 4), compared with a kind
-    player.
+  - **Anti-social play never pays** (lesson 4, and the firm rule above). This is checked at the end of *every
+    week*, not just at the end. Take each bot, and the same bot with put-downs and laughing along added.
+    The version with them added must never be ahead on standing.
+  - **Pitching in raises a whole group's view of you** (lesson 6). A bot that pitches in reaches a
+    higher rank in its main group than one that spends the same energy on single people.
   - **Early bids fail** (lesson 5): a bot that bids for head as soon as it's allowed ends worse than one
     that waits.
-  - **Explore, then exploit, beats only exploiting** (lesson 6). A bot that asks about people in week 1
+  - **Explore, then exploit, beats only exploiting** (lesson 7). A bot that asks about people in week 1
     beats one that never does.
   - **No single move repeated wins.**
 - **An end-to-end browser check** like `e2e/variants-check.mjs`: start Circles, play a day, open the
@@ -275,9 +305,11 @@ A lesson is unlocked, at most one a week, the first time it shows up in your own
 1. **Top-down:** someone's ♥ for you rose by 10 or more overnight from the drift down the ranks.
 2. **Being seen:** a friendly move you made raised the ♥ of 2 or more witnesses.
 3. **Backing someone up:** you backed someone up.
-4. **Attacking costs you:** you lost 10 or more ♥ overall from the delayed cost of attacks.
+4. **Noticed, not liked:** your Noticed count first went up while your ♥ from the witnesses went
+   down. Or you saw a head who rules by fear get overthrown.
 5. **Failed takeover:** your bid for head failed.
-6. **Explore first:** a compliment or help that matched the person's strength landed after you had
+6. **Giving to the group:** pitching in raised the ♥ of 3 or more group members.
+7. **Explore first:** a compliment or help that matched the person's strength landed after you had
    asked about them.
 
 ## If the rules can't produce a lesson
