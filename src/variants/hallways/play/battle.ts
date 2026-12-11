@@ -1,15 +1,15 @@
 /**
- * Talking to a group, as an RPG battle: the group lines up across the top, each with a bar for how much
- * they like you; you're at the bottom with your energy. Each round someone throws out a social move (a
- * put-down, a call for help, showing off), you pick a move back from the menu (number keys work too), and
- * the bars move. Click someone to aim your moves at them.
+ * Talking to a group, as an RPG battle. You stand on the left, they stand on the right, each with a bar
+ * over their head for how much they like you. Each round someone steps forward and uses a social move
+ * (a put-down, a call for help, showing off); you answer with a move from the menu below (number keys
+ * work too), your character steps forward to do it, and the bars move. Bigger moves cost more energy.
+ * Click someone to aim your moves at them.
  */
-import { ABILITIES } from '../../../sim/content';
 import { h } from '../../../game/ui';
 import { support } from '../world/rank';
 import { PLAYER, type World } from '../world/types';
-import { COST, moves, others, playMove, startVisit, type Answer, type Event, type Move, type MoveOption } from '../world/visit';
-import { groupChip, heartBar, knownGroups, nameTag, personalityChip, portrait } from './people';
+import { COST, complimentGrounds, costOf, moves, others, playMove, startVisit, type Answer, type Event, type Move, type MoveOption } from '../world/visit';
+import { clothes, figure, groupChip, heartBar, knownGroups, nameTag, personalityChip, shownLike } from './people';
 
 const ANSWER_LABEL: Record<Answer, string> = {
   backUp: 'Stand up for them',
@@ -29,28 +29,88 @@ const ANSWER_LABEL: Record<Answer, string> = {
   ignore: 'Ignore it',
 };
 
+/** The burst over someone's head when they make a move, like a spell effect. */
+const EVENT_ICON: Record<Event['kind'], string> = {
+  attack: '💢',
+  attackYou: '💢',
+  help: '🙋',
+  need: '📦',
+  call: '📣',
+  showoff: '✨',
+  invite: '🤝',
+  snub: '🙄',
+  quiet: '',
+};
+
+const MOVE_ICON: Record<Answer | Exclude<Move['kind'], 'answer'>, string> = {
+  chat: '💬',
+  ask: '❓',
+  compliment: '🌟',
+  tease: '💢',
+  bid: '👑',
+  split: '🚩',
+  leave: '👋',
+  backUp: '🛡️',
+  laughAlong: '😆',
+  stayOut: '🤐',
+  help: '🤝',
+  pitchIn: '📦',
+  goAlong: '👍',
+  pushBack: '✋',
+  admire: '👏',
+  accept: '🙌',
+  decline: '🙂',
+  shrugOff: '🤷',
+  callOut: '☝️',
+  laughOff: '😄',
+  hitBack: '💢',
+  ignore: '😐',
+};
+
+const first = (w: World, p: number) => (p === PLAYER ? 'You' : w.people[p].name.split(' ')[0]);
+
 /** The move each event is, in big letters, like an attack or a spell. */
 function banner(w: World, e: Event): { who: string; move: string } | null {
-  const first = (p: number) => (p === PLAYER ? 'You' : w.people[p].name.split(' ')[0]);
   switch (e.kind) {
     case 'attack':
-      return { who: first(e.actor), move: `PUT-DOWN on ${first(e.target)}` };
+      return { who: first(w, e.actor), move: `PUT-DOWN on ${first(w, e.target)}` };
     case 'attackYou':
-      return { who: first(e.actor), move: 'PUT-DOWN on you' };
+      return { who: first(w, e.actor), move: 'PUT-DOWN on you' };
     case 'help':
-      return { who: first(e.asker), move: `ASKS FOR HELP (${e.area})` };
+      return { who: first(w, e.asker), move: `ASKS FOR HELP (${e.area})` };
     case 'need':
       return { who: w.groups[e.group].name, move: `NEEDS A HAND (${e.area})` };
     case 'call':
-      return { who: first(e.head), move: 'CALLS THE PLAN' };
+      return { who: first(w, e.head), move: 'CALLS THE PLAN' };
     case 'showoff':
-      return { who: first(e.actor), move: `SHOWS OFF (${e.area})` };
+      return { who: first(w, e.actor), move: `SHOWS OFF (${e.area})` };
     case 'invite':
-      return { who: first(e.actor), move: `INVITES YOU TO ${w.groups[e.group].name.toUpperCase()}` };
+      return { who: first(w, e.actor), move: `INVITES YOU TO ${w.groups[e.group].name.toUpperCase()}` };
     case 'snub':
-      return { who: first(e.actor), move: 'COLD SHOULDER' };
+      return { who: first(w, e.actor), move: 'COLD SHOULDER' };
     case 'quiet':
       return null;
+  }
+}
+
+/** Who steps forward for an event, and who it lands on. */
+function eventCast(e: Event): { actor: number | null; target: number | null } {
+  switch (e.kind) {
+    case 'attack':
+      return { actor: e.actor, target: e.target };
+    case 'attackYou':
+    case 'snub':
+      return { actor: e.actor, target: PLAYER };
+    case 'help':
+      return { actor: e.asker, target: null };
+    case 'call':
+      return { actor: e.head, target: null };
+    case 'showoff':
+    case 'invite':
+      return { actor: e.actor, target: null };
+    case 'need':
+    case 'quiet':
+      return { actor: null, target: null };
   }
 }
 
@@ -65,16 +125,31 @@ function collapse(log: string[]): string[] {
   return out.map((o) => (o.times > 1 ? `${o.line} (×${o.times})` : o.line));
 }
 
+/** How long your move plays before they make theirs. */
+const YOUR_TURN_MS = 900;
+
+/**
+ * Each draw shows one beat of the fight: `you` is your character acting on someone, `them` is someone
+ * in the group stepping forward with this round's event, `still` is a redraw with nothing new happening.
+ */
+type Beat = { kind: 'you'; move: Move } | { kind: 'them' } | { kind: 'still' };
+
 export function battle(stage: HTMLElement, w: World, cluster: number[], onChange: () => void): Promise<void> {
   const v = startVisit(w, cluster, true);
+  // Meeting them may have shown you groups, so what-you-know catches up straight away.
+  onChange();
   let target: number | null = others(v)[0] ?? null;
   let complimenting = false;
   let recent: { person: number; delta: number; cause: string }[] = [];
+  let busy = false;
+  let timer = 0;
+  /** The liking each bar showed last time, so bars slide from there. */
+  const shown = new Map<number, number>();
   return new Promise((resolve) => {
     let keyed: (() => void)[] = [];
     const key = (e: KeyboardEvent) => {
       const n = Number(e.key);
-      if (n >= 1 && n <= keyed.length) {
+      if (!busy && n >= 1 && n <= keyed.length) {
         e.preventDefault();
         keyed[n - 1]();
       } else if (v.over && (e.code === 'Space' || e.code === 'Enter')) {
@@ -83,154 +158,173 @@ export function battle(stage: HTMLElement, w: World, cluster: number[], onChange
       }
     };
     const done = () => {
+      window.clearTimeout(timer);
       window.removeEventListener('keydown', key);
       resolve();
     };
     window.addEventListener('keydown', key);
 
     const act = (m: Move) => {
+      if (busy) return;
       const mark = w.changes.length;
       playMove(w, v, m);
-      recent = w.changes.slice(mark).filter((c) => c.seen);
+      recent = w.changes.slice(mark).filter((c) => c.seen && Math.round(c.delta) !== 0);
       complimenting = false;
       if (target !== null && !v.cluster.includes(target)) target = others(v)[0] ?? null;
-      draw();
       onChange();
+      busy = true;
+      draw({ kind: 'you', move: m });
+      timer = window.setTimeout(() => {
+        busy = false;
+        draw(v.over ? { kind: 'still' } : { kind: 'them' });
+      }, YOUR_TURN_MS);
     };
 
-    const draw = () => {
+    const energyBar = () =>
+      h(
+        'div',
+        { class: 'b-energy' },
+        ...Array.from({ length: w.settings.energyPerDay }, (_, i) => h('span', { class: `b-cell${i < w.energy ? ' on' : ''}` })),
+        h('span', { class: 'b-energy-num' }, `⚡ ${w.energy}/${w.settings.energyPerDay}`),
+      );
+
+    const draw = (beat: Beat) => {
       keyed = [];
       const delta = new Map<number, number>();
-      for (const c of recent) delta.set(c.person, (delta.get(c.person) ?? 0) + c.delta);
+      if (beat.kind === 'you') for (const c of recent) delta.set(c.person, (delta.get(c.person) ?? 0) + c.delta);
       const b = v.over ? null : banner(w, v.event);
+      const cast = beat.kind === 'them' ? eventCast(v.event) : { actor: null, target: null };
+      const yourTarget = beat.kind === 'you' && 'target' in beat.move ? beat.move.target : null;
+      const yourIcon = beat.kind === 'you' ? MOVE_ICON[beat.move.kind === 'answer' ? beat.move.answer : beat.move.kind] : '';
+
+      const fighter = (p: number, i: number) => {
+        const me = p === PLAYER;
+        const acting = me ? beat.kind === 'you' : cast.actor === p;
+        const hit = (!me && yourTarget === p) || cast.target === p;
+        const icon = acting ? (me ? yourIcon : EVENT_ICON[v.event.kind]) : !me && yourTarget === p ? yourIcon : '';
+        const d = delta.get(p);
+        const before = shown.get(p);
+        const now = shownLike(w, p);
+        if (now !== null) shown.set(p, now);
+        return h(
+          'div',
+          {
+            class: `b-fighter${me ? ' me' : ''}${acting ? ' acting' : ''}${hit ? ' hit' : ''}${p === target ? ' targeted' : ''}`,
+            style: `--i:${i}`,
+            onclick: me ? undefined : () => !busy && ((target = p), (complimenting = false), draw({ kind: 'still' })),
+          },
+          h(
+            'div',
+            { class: 'b-plate' },
+            h('div', null, nameTag(w, p), me ? null : personalityChip(w, p)),
+            me ? energyBar() : h('div', null, ...knownGroups(w, p).map((g) => groupChip(w, g, p))),
+            me ? null : clothes(w, p),
+            me ? null : heartBar(w, p, true, before),
+          ),
+          h(
+            'div',
+            { class: 'b-body' },
+            p === target ? h('div', { class: 'b-arrow' }, '▼') : null,
+            icon ? h('div', { class: 'b-fx' }, icon) : null,
+            d ? h('span', { class: `b-pop ${d > 0 ? 'pos' : 'neg'}` }, `${d > 0 ? '+' : ''}${Math.round(d)}`) : null,
+            figure(w, p, me ? 3.6 : 3),
+          ),
+        );
+      };
+
       stage.replaceChildren(
         h(
           'div',
-          { class: 'b-battle' },
-          h('div', { class: 'b-round' }, v.over ? 'The conversation’s over' : `Round ${v.round + 1} of ${w.settings.roundsPerVisit}`),
+          { class: `b-battle place-${w.period % 3}${busy ? ' busy' : ''}` },
           h(
             'div',
-            { class: 'b-foes' },
-            ...others(v).map((p) => {
-              const d = delta.get(p);
-              return h(
-                'div',
-                { class: `b-foe${p === target ? ' targeted' : ''}`, onclick: () => ((target = p), (complimenting = false), draw()) },
-                portrait(w, p),
-                h(
-                  'div',
-                  { class: 'b-foe-info' },
-                  h('div', null, nameTag(w, p), personalityChip(w, p)),
-                  h('div', null, ...knownGroups(w, p).map((g) => groupChip(w, g, p))),
-                  heartBar(w, p, true),
-                ),
-                d ? h('span', { class: `b-pop ${d > 0 ? 'pos' : 'neg'}` }, `${d > 0 ? '+' : ''}${Math.round(d)}`) : null,
-              );
-            }),
+            { class: 'b-top' },
+            h('div', { class: 'b-round' }, v.over ? 'The conversation’s over' : `Round ${v.round + 1} of ${w.settings.roundsPerVisit}`),
+            b && beat.kind !== 'you' ? h('div', { class: `b-banner${beat.kind === 'them' ? ' fresh' : ''}` }, h('span', { class: 'b-who' }, b.who), ' used ', h('span', { class: 'b-move' }, `${b.move}!`)) : !v.over && beat.kind !== 'you' ? h('div', { class: 'b-banner quiet' }, 'Your move.') : null,
           ),
-          b ? h('div', { class: 'b-banner' }, h('span', { class: 'b-who' }, b.who), ' used ', h('span', { class: 'b-move' }, `${b.move}!`)) : null,
+          h('div', { class: 'b-arena' }, h('div', { class: 'b-us' }, fighter(PLAYER, 0)), h('div', { class: 'b-them' }, ...others(v).map((p, i) => fighter(p, i)))),
           h(
             'div',
-            { class: 'b-bottom' },
+            { class: 'b-panel' },
             h(
               'div',
-              { class: 'b-me' },
-              portrait(w, PLAYER, 64),
-              h(
-                'div',
-                null,
-                h('div', { class: 'p-name' }, w.people[PLAYER].name),
-                h('div', { class: 'b-energy' }, h('span', { class: 'b-energy-fill', style: `width:${(w.energy / w.settings.energyPerDay) * 100}%` })),
-                h('div', { class: 'muted' }, `Energy ${w.energy}/${w.settings.energyPerDay}`),
-              ),
-            ),
-            h(
-              'div',
-              { class: 'b-box' },
-              h('div', { class: 'b-log' }, ...collapse(v.log).slice(-4).map((l, i, all) => h('div', { class: i === all.length - 1 ? 'latest' : '' }, l))),
+              { class: 'b-log' },
+              ...collapse(v.log)
+                .slice(-3)
+                .map((l, i, all) => h('div', { class: i === all.length - 1 ? 'latest' : '' }, l)),
               recent.length
-                ? h('div', { class: 'b-changes' }, ...recent.slice(0, 6).map((c) => h('div', { class: c.delta > 0 ? 'pos' : 'neg' }, `${w.people[c.person].name.split(' ')[0]} ♥ ${c.delta > 0 ? '+' : ''}${Math.round(c.delta)} (${c.cause})`)))
+                ? h('div', { class: 'b-changes' }, ...recent.slice(0, 5).map((c) => h('div', { class: c.delta > 0 ? 'pos' : 'neg' }, `${first(w, c.person)} ♥ ${c.delta > 0 ? '+' : ''}${Math.round(c.delta)} (${c.cause})`)))
                 : null,
-              v.over ? h('button', { class: 'big', onclick: done }, 'Back to the hallway (Space)') : menu(),
             ),
+            v.over ? h('div', { class: 'b-menu' }, h('button', { class: 'big', onclick: done }, 'Back to the hallway (Space)')) : menu(),
           ),
         ),
       );
     };
 
-    /** The move menu. Each button gets a number key, in order. */
+    /** A move card: its number key, an icon, what it is, and what it costs. */
+    const card = (icon: string, text: string, cost: number, enabled: boolean, go: () => void, cls = '') => {
+      if (enabled) keyed.push(go);
+      return h(
+        'button',
+        { class: `b-act ${cls}`, disabled: !enabled, onclick: go },
+        enabled ? h('span', { class: 'b-key' }, String(keyed.length)) : null,
+        h('span', { class: 'b-icon' }, icon),
+        h('span', { class: 'b-label' }, text),
+        h('span', { class: `b-cost${cost ? '' : ' free'}` }, cost ? '⚡'.repeat(cost) : 'free'),
+      );
+    };
+
+    /** The move menu. Each enabled move gets a number key, in order. */
     const menu = (): HTMLElement => {
       const opts = moves(w, v);
-      const btn = (o: MoveOption | undefined, text: string, cls = '') => {
-        if (!o) return null;
-        const go = () => o.enabled && act(o.move);
-        if (o.enabled) keyed.push(go);
-        const n = o.enabled ? keyed.length : null;
-        return h('button', { class: `b-act ${cls}`, disabled: !o.enabled, onclick: go }, n ? h('span', { class: 'b-key' }, String(n)) : null, text, o.cost ? h('span', { class: 'b-cost' }, ` ${o.cost}⚡`) : null);
-      };
+      const iconOf = (m: Move) => MOVE_ICON[m.kind === 'answer' ? m.answer : m.kind];
+      const btn = (o: MoveOption | undefined, text: string, cls = '') => (o ? card(iconOf(o.move), text, o.cost, o.enabled, () => act(o.move), cls) : null);
       const answers = opts.flatMap((o) => (o.move.kind === 'answer' ? [{ option: o, answer: o.move.answer }] : []));
       const forTarget = (kind: Move['kind']) => opts.find((o) => o.move.kind === kind && 'target' in o.move && o.move.target === target);
-      const groupMoves = opts.flatMap((o) => (o.move.kind === 'bid' || o.move.kind === 'split' ? [o.move] : []));
-      const strength = target !== null && w.know.traits[target].includes('strength') ? w.people[target].traits.strength : null;
       const prop = target !== null ? w.people[target].prop : null;
-      const firstName = target !== null ? w.people[target].name.split(' ')[0] : '';
-      const compliment = (): HTMLElement => {
-        const go = () => ((complimenting = !complimenting), draw());
-        keyed.push(go);
-        return h('button', { class: 'b-act', disabled: w.energy < COST.compliment, onclick: go }, h('span', { class: 'b-key' }, String(keyed.length)), 'Compliment…', h('span', { class: 'b-cost' }, ` ${COST.compliment}⚡`));
-      };
+      const grounds = target !== null ? complimentGrounds(w, target) : [];
+      const section = (title: string, ...items: (HTMLElement | null)[]) => h('div', { class: 'b-section' }, h('div', { class: 'b-section-title' }, title), h('div', { class: 'b-row' }, ...items));
+      const plays = opts.flatMap((o) => {
+        const m = o.move;
+        if (m.kind === 'bid') {
+          const g = w.groups[m.group];
+          return [card(MOVE_ICON.bid, `Bid for head of ${g.name} (you ${Math.round(support(w, g, PLAYER))}, them ${Math.round(support(w, g, g.members[0]))})`, costOf(m), o.enabled, () => act(m), 'power')];
+        }
+        if (m.kind === 'split') {
+          const go = () => {
+            const name = (window.prompt('Name your new group', m.name) ?? '').trim();
+            if (name) act({ ...m, name });
+          };
+          return [card(MOVE_ICON.split, `Start your own group from ${w.groups[m.group].name}`, costOf(m), o.enabled, go, 'power')];
+        }
+        return [];
+      });
       return h(
         'div',
         { class: 'b-menu' },
-        answers.length ? h('div', { class: 'b-row' }, ...answers.map((a) => btn(a.option, ANSWER_LABEL[a.answer], 'answer'))) : null,
+        answers.length ? section('Answer', ...answers.map((a) => btn(a.option, ANSWER_LABEL[a.answer], 'answer'))) : null,
         target !== null
-          ? h(
-              'div',
-              { class: 'b-row' },
-              h('span', { class: 'b-aim' }, `→ ${firstName}`),
+          ? section(
+              `To ${first(w, target)}`,
               btn(forTarget('chat'), prop ? `Chat about ${prop.replace(/^an? /, 'their ')}` : 'Chat'),
               btn(forTarget('ask'), 'Ask about them'),
-              compliment(),
+              grounds.length
+                ? card(MOVE_ICON.compliment, 'Compliment…', COST.compliment, w.energy >= COST.compliment, () => ((complimenting = !complimenting), draw({ kind: 'still' })))
+                : card(MOVE_ICON.compliment, 'Compliment (nothing to go on yet)', COST.compliment, false, () => {}),
               btn(forTarget('tease'), 'Put them down', 'mean'),
             )
           : null,
         complimenting && target !== null
-          ? h(
-              'div',
-              { class: 'b-row' },
-              ...ABILITIES.map((a) => {
-                const go = () => act({ kind: 'compliment', target: target!, ability: a });
-                keyed.push(go);
-                return h('button', { class: `b-act${a === strength ? ' known' : ''}`, onclick: go }, h('span', { class: 'b-key' }, String(keyed.length)), `their ${a}${a === strength ? ' ★' : ''}`);
-              }),
+          ? section(
+              'Compliment their… (★ = you know it, not just a guess)',
+              ...grounds.map((g) => card(MOVE_ICON.compliment, `${g.ability}${g.sure ? ' ★' : ''} — ${g.why}`, COST.compliment, true, () => act({ kind: 'compliment', target: target!, ability: g.ability }), g.sure ? 'known' : '')),
             )
           : null,
-        groupMoves.length
-          ? h(
-              'div',
-              { class: 'b-row' },
-              ...groupMoves.map((m) => {
-                const g = w.groups[m.group];
-                if (m.kind === 'bid') {
-                  return h('button', { class: 'b-act power', onclick: () => act(m) }, `Bid for head of ${g.name} (your support ${Math.round(support(w, g, PLAYER))}, theirs ${Math.round(support(w, g, g.members[0]))})`);
-                }
-                return h(
-                  'button',
-                  {
-                    class: 'b-act power',
-                    onclick: () => {
-                      const name = (window.prompt('Name your new group', m.name) ?? '').trim();
-                      if (name) act({ ...m, name });
-                    },
-                  },
-                  `Start your own group from ${g.name}`,
-                );
-              }),
-            )
-          : null,
-        h('div', { class: 'b-row' }, btn(opts.find((o) => o.move.kind === 'leave'), 'Leave')),
+        plays.length ? section('Make your play', ...plays) : null,
+        h('div', { class: 'b-row b-leave' }, btn(opts.find((o) => o.move.kind === 'leave'), 'Leave')),
       );
     };
-    draw();
+    draw({ kind: 'them' });
   });
 }

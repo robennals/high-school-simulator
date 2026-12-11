@@ -45,9 +45,9 @@ export const TUNING = {
   /** Extra liking a witness with niceness above 0 loses when they see an attack. */
   niceWitnessCost: 2,
   chatBase: 3,
-  ask: 1,
+  ask: 2,
   complimentHit: 8,
-  complimentMiss: -2,
+  complimentMiss: -4,
   help: 12,
   helpStrength: 18,
   admire: 4,
@@ -173,8 +173,17 @@ export interface Knowledge {
   seen: number[];
   /** 1 once the player has been in a cluster with them (♥ shows as a number from then on). */
   met: number[];
-  /** "person:group" keys for group memberships the player has seen. */
+  /**
+   * "person:group" keys for group memberships the player knows of. You learn them by being with two or
+   * more members of a group at once (or by being invited, or by joining).
+   */
   groups: Record<string, true>;
+  /** "group:a:b" keys (a < b) for pairs in a group the player has seen together, so knows which ranks higher. */
+  order: Record<string, true>;
+  /** "person:group" keys for heads the player has seen lead (calling the group's plan, or from inside it). */
+  heads: Record<string, true>;
+  /** "person:ability" keys for what the player has seen someone show off at (always their real strength). */
+  showedOff: Record<string, true>;
   /** Traits revealed so far, per person. */
   traits: TraitKey[][];
   /** Friendliness the player has seen between pairs, keyed "a:b" with a < b. */

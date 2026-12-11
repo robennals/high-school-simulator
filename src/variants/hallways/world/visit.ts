@@ -4,6 +4,7 @@
  * same way, without them.
  */
 import { ABILITIES, type Ability } from '../../../sim/content';
+import { propHint } from './looks';
 import { addLike, attack, commonScale, friendly, like, who } from './liking';
 import { aliveGroups, bid, canBid, canSplit, groupsOf, join, rankOf, split, support } from './rank';
 import { PLAYER, TRAIT_KEYS, TUNING, type Group, type TraitKey, type World } from './types';
@@ -55,9 +56,13 @@ export interface Visit {
   invited: boolean;
 }
 
+/**
+ * What each move costs in energy. Small talk and quick reactions are cheap; real effort for someone
+ * (standing up for them, helping) costs more, and so does making a play for a group.
+ */
 export const COST: Record<Answer | 'chat' | 'ask' | 'tease' | 'compliment' | 'bid' | 'split' | 'leave', number> = {
-  chat: 1, ask: 1, compliment: 1, tease: 1, bid: 0, split: 0, leave: 0,
-  backUp: 2, laughAlong: 0, stayOut: 0, help: 2, pitchIn: 2, goAlong: 0, pushBack: 0, admire: 1,
+  chat: 1, ask: 1, compliment: 1, tease: 1, bid: 3, split: 4, leave: 0,
+  backUp: 3, laughAlong: 0, stayOut: 0, help: 2, pitchIn: 2, goAlong: 0, pushBack: 0, admire: 1,
   accept: 0, decline: 0, shrugOff: 0, callOut: 1, laughOff: 0, hitBack: 1, ignore: 0,
 };
 
@@ -75,16 +80,38 @@ const ANSWERS: Record<Event['kind'], Answer[]> = {
 
 export function startVisit(w: World, cluster: number[], withPlayer: boolean): Visit {
   const v: Visit = { cluster: withPlayer ? [PLAYER, ...cluster.filter((x) => x !== PLAYER)] : cluster, withPlayer, round: 0, event: { kind: 'quiet' }, log: [], over: false, invited: false };
-  if (withPlayer) for (const p of v.cluster) meet(w, p);
+  if (withPlayer) {
+    for (const p of v.cluster) meet(w, p);
+    seeTogether(w, v.cluster);
+  }
   v.event = nextEvent(w, v);
   return v;
 }
 
-/** The player has been in a cluster with this person: their ♥, groups and ranks show from now on. */
+/** The player has been in a cluster with this person: their ♥ shows from now on. */
 export function meet(w: World, p: number): void {
   w.know.met[p] = 1;
   w.know.seen[p] = 1;
-  for (const g of groupsOf(w, p)) w.know.groups[`${p}:${g.id}`] = true;
+}
+
+/** The key for a pair in a group whose order the player has seen. */
+export function orderKey(group: number, a: number, b: number): string {
+  return `${group}:${Math.min(a, b)}:${Math.max(a, b)}`;
+}
+
+/**
+ * The player is with these people. For each group two or more of them are in, the player sees that they
+ * belong together, and how each pair of them ranks. One member alone gives nothing away.
+ */
+function seeTogether(w: World, ppl: number[]): void {
+  for (const g of aliveGroups(w)) {
+    const here = ppl.filter((p) => p !== PLAYER && g.members.includes(p));
+    if (here.length < 2) continue;
+    for (const a of here) {
+      w.know.groups[`${a}:${g.id}`] = true;
+      for (const b of here) if (a < b) w.know.order[orderKey(g.id, a, b)] = true;
+    }
+  }
 }
 
 /** The player has seen this person around: they know their name, and nothing else yet. */
@@ -97,7 +124,9 @@ export function learnGroup(w: World, g: Group): void {
   for (const m of g.members) {
     w.know.seen[m] = 1;
     w.know.groups[`${m}:${g.id}`] = true;
+    for (const o of g.members) if (m < o) w.know.order[orderKey(g.id, m, o)] = true;
   }
+  w.know.heads[`${g.members[0]}:${g.id}`] = true;
 }
 
 export function others(v: Visit): number[] {
@@ -173,12 +202,16 @@ function happen(w: World, v: Visit, e: Event): void {
       v.log.push(`${w.groups[e.group].name} needs a hand with something (${e.area}).`);
       break;
     case 'call':
+      // Whoever ranks highest among those here makes the call; only if that's the head do you learn who leads.
+      if (v.withPlayer && rankOf(w.groups[e.group], e.head) === 1) w.know.heads[`${e.head}:${e.group}`] = true;
       v.log.push(`${name(e.head)} decides what ${w.groups[e.group].name} is doing later.`);
       break;
     case 'showoff':
+      if (v.withPlayer) w.know.showedOff[`${e.actor}:${e.area}`] = true;
       v.log.push(`${name(e.actor)} shows off (${e.area}).`);
       break;
     case 'invite':
+      w.know.groups[`${e.actor}:${e.group}`] = true;
       v.invited = true;
       v.log.push(`${name(e.actor)} asks you to sit with ${w.groups[e.group].name}.`);
       break;
@@ -190,6 +223,34 @@ function happen(w: World, v: Visit, e: Event): void {
   }
 }
 
+/** Something the player could praise someone for, and why they think that person is good at it. */
+export interface Grounds {
+  ability: Ability;
+  why: string;
+  /** True when the player has seen or been told it, not just guessed it from a clue. */
+  sure: boolean;
+}
+
+/**
+ * What the player has to go on to compliment someone. You can't praise someone for nothing: you need a
+ * reason to think they're good at something. A prop or a group they're in is a hint; having seen them
+ * show off, or having asked them, is certain. One entry per ability, keeping the surest reason.
+ */
+export function complimentGrounds(w: World, p: number): Grounds[] {
+  const found = new Map<Ability, Grounds>();
+  const add = (g: Grounds) => {
+    const old = found.get(g.ability);
+    if (!old || (g.sure && !old.sure)) found.set(g.ability, g);
+  };
+  const person = w.people[p];
+  const hint = person.prop ? propHint(person.prop) : null;
+  if (hint && person.prop) add({ ability: hint, why: `their ${person.prop.replace(/^an? /, '')}`, sure: false });
+  for (const g of aliveGroups(w)) if (g.members.includes(p) && w.know.groups[`${p}:${g.id}`]) add({ ability: g.ability, why: `being in ${g.name}`, sure: false });
+  for (const a of ABILITIES) if (w.know.showedOff[`${p}:${a}`]) add({ ability: a, why: 'when you saw them show off', sure: true });
+  if (w.know.traits[p].includes('strength')) add({ ability: person.traits.strength, why: 'they told you', sure: true });
+  return [...found.values()];
+}
+
 /** The moves the player can make now. Moves that cost more energy than is left are disabled. */
 export function moves(w: World, v: Visit): MoveOption[] {
   const out: MoveOption[] = [];
@@ -198,12 +259,12 @@ export function moves(w: World, v: Visit): MoveOption[] {
   for (const target of others(v)) {
     add({ kind: 'chat', target }, COST.chat);
     add({ kind: 'ask', target }, COST.ask);
-    for (const ability of ABILITIES) add({ kind: 'compliment', target, ability }, COST.compliment);
+    for (const g of complimentGrounds(w, target)) add({ kind: 'compliment', target, ability: g.ability }, COST.compliment);
     add({ kind: 'tease', target }, COST.tease);
   }
   for (const g of groupsOf(w, PLAYER)) {
-    if (canBid(w, PLAYER, g) && v.cluster.includes(g.members[0])) add({ kind: 'bid', group: g.id }, 0);
-    if (canSplit(w, PLAYER, g)) add({ kind: 'split', group: g.id, name: `${w.people[PLAYER].name.split(' ')[0]}'s crew` }, 0);
+    if (canBid(w, PLAYER, g) && v.cluster.includes(g.members[0])) add({ kind: 'bid', group: g.id }, COST.bid);
+    if (canSplit(w, PLAYER, g)) add({ kind: 'split', group: g.id, name: `${w.people[PLAYER].name.split(' ')[0]}'s crew` }, COST.split);
   }
   add({ kind: 'leave' }, 0);
   return out;

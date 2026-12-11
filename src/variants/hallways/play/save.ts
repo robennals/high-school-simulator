@@ -7,7 +7,7 @@ import { Rng } from '../../../sim/rng';
 import type { World } from '../world/types';
 
 export const KEY = 'hallways:save';
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 4;
 
 interface Saved {
   version: number;

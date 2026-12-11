@@ -1,10 +1,13 @@
 /**
  * The schoolyard for one period: the clusters standing around, and you, walking with the arrow keys or
- * WASD (or click somewhere to walk there). Near a cluster, a panel sums up who's in it and in the other
- * clusters close by; walk up to one and press Space to talk to them.
+ * WASD (or click somewhere to walk there). From a distance you only see what people look like, except for
+ * people you've met, whom you'd recognise anywhere (friends most of all). Close to a cluster, a panel sums up who's in it; walk up
+ * to one and press Space to talk to them.
  */
 import { h } from '../../../game/ui';
 import type { Period } from '../world/day';
+import { like } from '../world/liking';
+import { FRIEND_AT } from '../world/standing';
 import { PLAYER, type World } from '../world/types';
 import { drawPerson, summary } from './people';
 
@@ -13,8 +16,24 @@ const H = 560;
 const SPEED = 200;
 /** How close you must be to a cluster's middle to talk to it. */
 const TALK_RANGE = 70;
-/** Clusters within this distance are summed up in the panel. */
-const NEAR_RANGE = 260;
+/** Closer than this to a cluster's middle, you can make out who's there and the panel sums them up. */
+const SEE_RANGE = 140;
+const FRIEND_PINK = '#e05297';
+const MET_BLUE = '#3d7bd9';
+
+/** A filled name tag over someone's head. */
+function nameTag(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string): void {
+  ctx.font = 'bold 11px Trebuchet MS, sans-serif';
+  const wd = ctx.measureText(text).width + 10;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(x - wd / 2, y - 8, wd, 16, 6);
+  ctx.fill();
+  ctx.fillStyle = 'white';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, y);
+  ctx.textBaseline = 'alphabetic';
+}
 
 interface Place {
   name: string;
@@ -117,6 +136,7 @@ export function walk(stage: HTMLElement, w: World, period: Period): Promise<numb
     let frame = 0;
     let nearKey = '';
     let done = false;
+    const friends = new Set(period.clusters.flat().filter((p) => p !== PLAYER && w.know.met[p] && like(w, p, PLAYER) >= FRIEND_AT));
 
     const closest = () => {
       let best = -1;
@@ -162,28 +182,25 @@ export function walk(stage: HTMLElement, w: World, period: Period): Promise<numb
       target = { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
     });
 
-    /** The panel: clusters close by, nearest first, each summed up person by person. */
+    /** The panel: once you're close to a cluster, everyone in it, summed up person by person. */
     const updateNear = () => {
       const { best, dist } = closest();
-      const close = groups
-        .map((g, i) => ({ i, d: Math.hypot(g.center[0] - me.x, g.center[1] - me.y) }))
-        .filter((x) => x.d <= NEAR_RANGE)
-        .sort((a, b) => a.d - b.d);
+      const seen = best >= 0 && dist <= SEE_RANGE;
       const canTalk = best >= 0 && dist <= TALK_RANGE;
-      const key = `${close.map((c) => c.i).join(',')}|${canTalk}`;
+      const key = `${seen ? best : -1}|${canTalk}`;
       if (key === nearKey) return;
       nearKey = key;
       hint.textContent = canTalk ? (w.energy > 0 ? 'Press Space to talk to them' : 'You’re out of energy for today') : 'Walk up to a group (arrow keys, WASD, or click). Press Space to talk.';
       hint.className = `y-hint${canTalk ? ' ready' : ''}`;
       near.replaceChildren(
-        ...close.map(({ i }) =>
-          h(
-            'div',
-            { class: `y-cluster${i === best && canTalk ? ' ready' : ''}` },
-            h('div', { class: 'y-cluster-title' }, i === best && canTalk ? 'Right here' : 'Nearby'),
-            ...period.clusters[period.shown[i]].map((p) => summary(w, p)),
-          ),
-        ),
+        seen
+          ? h(
+              'div',
+              { class: `y-cluster${canTalk ? ' ready' : ''}` },
+              h('div', { class: 'y-cluster-title' }, canTalk ? 'Right here' : 'Just ahead'),
+              ...period.clusters[period.shown[best]].map((p) => summary(w, p)),
+            )
+          : '',
       );
     };
 
@@ -218,15 +235,30 @@ export function walk(stage: HTMLElement, w: World, period: Period): Promise<numb
       figures.push({ p: PLAYER, x: me.x, y: me.y, ring: false });
       figures.sort((a, b) => a.y - b.y);
       for (const f of figures) drawPerson(ctx, w, f.p, f.x, f.y, 1, f.ring);
+      ctx.textAlign = 'center';
+      for (const f of figures) {
+        if (f.p === PLAYER) continue;
+        const first = w.people[f.p].name.split(' ')[0];
+        if (w.know.met[f.p]) {
+          // People you've met you'd recognise across the room: a ring at their feet and a name tag.
+          // Friends get a pink one with a heart.
+          const friend = friends.has(f.p);
+          ctx.strokeStyle = friend ? FRIEND_PINK : MET_BLUE;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(f.x, f.y, 13, 5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          nameTag(ctx, friend ? `♥ ${first}` : first, f.x, f.y - 56, friend ? FRIEND_PINK : MET_BLUE);
+        } else if (Math.hypot(f.x - me.x, f.y - me.y) <= SEE_RANGE) {
+          // Up close you can make out who a stranger is, but they don't stand out.
+          ctx.fillStyle = 'rgba(29,36,51,0.6)';
+          ctx.font = 'italic 11px Trebuchet MS, sans-serif';
+          ctx.fillText(first, f.x, f.y - 50);
+        }
+      }
       ctx.fillStyle = '#1d2433';
       ctx.font = 'bold 12px Trebuchet MS, sans-serif';
-      ctx.textAlign = 'center';
       ctx.fillText('You', me.x, me.y - 50);
-      for (const f of figures) {
-        if (f.p === PLAYER || Math.hypot(f.x - me.x, f.y - me.y) > 140) continue;
-        ctx.font = '11px Trebuchet MS, sans-serif';
-        ctx.fillText(w.people[f.p].name.split(' ')[0], f.x, f.y - 50);
-      }
       updateNear();
       frame = requestAnimationFrame(step);
     };

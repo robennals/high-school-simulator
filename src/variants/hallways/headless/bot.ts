@@ -3,14 +3,13 @@
  * checked: the style that follows a lesson should beat the one that ignores it, and anti-social play
  * must never pay.
  */
-import { ABILITIES } from '../../../sim/content';
 import { createWorld } from '../world/create';
 import { beginPeriod, finishPeriod, isOver } from '../world/day';
 import { like } from '../world/liking';
 import { aliveGroups, groupsOf, rankOf, support } from '../world/rank';
 import { standing } from '../world/standing';
 import { PLAYER, type World } from '../world/types';
-import { moves, others, playMove, startVisit, type Answer, type Move, type MoveOption, type Visit } from '../world/visit';
+import { COST, complimentGrounds, costOf, moves, others, playMove, startVisit, type Answer, type Move, type MoveOption, type Visit } from '../world/visit';
 
 export interface Style {
   /** Who to spend friendly moves on. */
@@ -58,7 +57,7 @@ export function playSemester(style: Style, seed: number): Result {
     const joined = pick >= 0 ? p.shown[pick] : null;
     if (joined !== null) {
       const v = startVisit(w, p.clusters[joined], true);
-      while (!v.over) playMove(w, v, chooseMove(w, v, style));
+      while (!v.over) playMove(w, v, affordable(w, v, chooseMove(w, v, style)));
     }
     if (finishPeriod(w, p, joined)) weeks.push(standing(w));
   }
@@ -101,6 +100,13 @@ function find(opts: MoveOption[], test: (m: Move) => boolean): Move | null {
 
 const answer = (opts: MoveOption[], a: Answer) => find(opts, (m) => m.kind === 'answer' && m.answer === a);
 
+/** The move if there's energy for it; otherwise small talk with the same person, or leaving. */
+function affordable(w: World, v: Visit, m: Move): Move {
+  if (costOf(m) <= w.energy) return m;
+  const target = 'target' in m ? m.target : others(v)[0];
+  return target !== undefined && COST.chat <= w.energy ? { kind: 'chat', target } : { kind: 'leave' };
+}
+
 function chooseMove(w: World, v: Visit, s: Style): Move {
   const opts = moves(w, v);
   const e = v.event;
@@ -135,11 +141,14 @@ function chooseMove(w: World, v: Visit, s: Style): Move {
     return { kind: 'tease', target: victim };
   }
   const target = pickTarget(w, s, ppl);
-  if (s.spam) return { kind: 'compliment', target, ability: w.rng.pick(ABILITIES) };
-  const knows = w.know.traits[target].includes('strength');
-  if (knows) return { kind: 'compliment', target, ability: w.people[target].traits.strength };
+  // Compliments need grounds: something the bot has seen or been told, or a clue like a prop.
+  const grounds = complimentGrounds(w, target);
+  const guess = grounds.length ? w.rng.pick(grounds).ability : null;
+  if (s.spam) return guess ? { kind: 'compliment', target, ability: guess } : { kind: 'chat', target };
+  const sure = grounds.find((g) => g.sure);
+  if (sure) return { kind: 'compliment', target, ability: sure.ability };
   if (s.explore && w.asked[target] === 0) return { kind: 'ask', target };
-  if (!s.explore && w.rng.chance(0.5)) return { kind: 'compliment', target, ability: w.rng.pick(ABILITIES) };
+  if (!s.explore && guess && w.rng.chance(0.5)) return { kind: 'compliment', target, ability: guess };
   return { kind: 'chat', target };
 }
 

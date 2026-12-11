@@ -59,6 +59,11 @@ const PROPS: Record<Ability, string[]> = {
   tech: ['a handheld game console', 'a robotics club T-shirt', 'a laptop covered in stickers'],
 };
 
+/** What a prop hints its owner is good at (a hint only: some carry things that aren't their strength). */
+export function propHint(prop: string): Ability | null {
+  return ABILITIES.find((a) => PROPS[a].includes(prop)) ?? null;
+}
+
 /** How often a group member dresses the group's way. */
 const DRESSES_LIKE_GROUP = 0.75;
 /** For people in no group: how often clothes match what they're good at. */

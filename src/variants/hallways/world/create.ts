@@ -31,7 +31,8 @@ export function createWorld(seed: number, you: You, overrides: Partial<Settings>
       noticed: 0,
     },
   ];
-  const used = new Set<string>();
+  // Everyone has their own first name, the player's included, so a first name is enough to tell people apart.
+  const used = new Set<string>([you.name.split(' ')[0]]);
   for (let id = 1; id < n; id++) people.push(makePerson(rng, id, used));
 
   const w: World = {
@@ -45,7 +46,7 @@ export function createWorld(seed: number, you: You, overrides: Partial<Settings>
     period: 0,
     energy: settings.energyPerDay,
     attacks: [],
-    know: { seen: one(n), met: one(n), groups: {}, traits: Array.from({ length: n }, () => []), ties: {} },
+    know: { seen: one(n), met: one(n), groups: {}, order: {}, heads: {}, showedOff: {}, traits: Array.from({ length: n }, () => []), ties: {} },
     changes: [],
     news: [],
     lessons: [],
@@ -65,13 +66,17 @@ function one(n: number): number[] {
   return a;
 }
 
-function makePerson(rng: Rng, id: number, used: Set<string>): Person {
-  const heritage = rng.pick(HERITAGES);
+/** A new person, with a first name nobody in `usedFirstNames` has (which it then adds to). */
+function makePerson(rng: Rng, id: number, usedFirstNames: Set<string>): Person {
   const gender = rng.chance(0.5) ? 'boy' : 'girl';
-  let name = '';
-  do name = `${rng.pick(gender === 'boy' ? heritage.boys : heritage.girls)} ${rng.pick(heritage.last)}`;
-  while (used.has(name));
-  used.add(name);
+  let heritage = HERITAGES[0];
+  let first = '';
+  do {
+    heritage = rng.pick(HERITAGES);
+    first = rng.pick(gender === 'boy' ? heritage.boys : heritage.girls);
+  } while (usedFirstNames.has(first));
+  usedFirstNames.add(first);
+  const name = `${first} ${rng.pick(heritage.last)}`;
   return {
     id,
     name,

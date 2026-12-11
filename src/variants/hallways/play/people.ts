@@ -32,10 +32,18 @@ export function nameTag(w: World, p: number): HTMLElement {
   return h('span', { class: 'p-name' }, person.name, h('span', { class: `p-gender ${boy ? 'boy' : 'girl'}` }, boy ? 'he' : 'she'));
 }
 
-/** A group chip: the group's name and the person's rank in it. */
+/** Whether the player knows this person leads this group. */
+export function knownHead(w: World, g: Group, p: number): boolean {
+  return g.members[0] === p && (g.members.includes(PLAYER) || !!w.know.heads[`${p}:${g.id}`]);
+}
+
+/**
+ * A group chip: the group's name, with the person's rank in it if the player is in the group too (and so
+ * knows everyone in it), and a crown if the player knows they lead it.
+ */
 export function groupChip(w: World, g: Group, p: number): HTMLElement {
-  const r = rankOf(g, p);
-  return h('span', { class: 'p-chip', style: `background:${PALETTE[g.color]}` }, `${g.name} #${r}${r === 1 ? ' 👑' : ''}`);
+  const rank = g.members.includes(PLAYER) ? ` #${rankOf(g, p)}` : '';
+  return h('span', { class: 'p-chip', style: `background:${PALETTE[g.color]}` }, `${g.name}${rank}${knownHead(w, g, p) ? ' 👑' : ''}`);
 }
 
 export function personalityChip(w: World, p: number): HTMLElement | null {
@@ -56,19 +64,27 @@ export function clothes(w: World, p: number): HTMLElement {
 }
 
 /** A small ♥ bar from −100 to 100, filled from the middle; "?" until you've met them. */
-export function heartBar(w: World, p: number, wide = false): HTMLElement {
+/**
+ * How much someone likes you, as a bar that runs left (dislike) or right (like) from the middle. Given
+ * `from`, the bar starts there and slides to the current value.
+ */
+export function heartBar(w: World, p: number, wide = false, from?: number): HTMLElement {
   const v = shownLike(w, p);
   if (v === null) return h('span', { class: 'p-heart unknown' }, '♥ ?');
-  const pct = Math.min(50, Math.abs(v) / 2);
+  const place = (x: number) => {
+    const pct = Math.min(50, Math.abs(x) / 2);
+    return x >= 0 ? `left:50%;width:${pct}%` : `left:${50 - pct}%;width:${pct}%`;
+  };
+  const fill = h('span', { class: `p-fill ${v >= 0 ? 'pos' : 'neg'}`, style: place(from ?? v) });
+  if (from !== undefined && from !== v) requestAnimationFrame(() => requestAnimationFrame(() => fill.setAttribute('style', place(v))));
   return h(
     'span',
     { class: `p-heart${wide ? ' wide' : ''}` },
-    h('span', { class: 'p-bar' }, h('span', { class: `p-fill ${v >= 0 ? 'pos' : 'neg'}`, style: v >= 0 ? `left:50%;width:${pct}%` : `left:${50 - pct}%;width:${pct}%` })),
+    h('span', { class: 'p-bar' }, fill),
     h('span', { class: `p-num ${v >= 0 ? 'pos' : 'neg'}` }, `${v > 0 ? '+' : ''}${v}`),
   );
 }
 
-/** The one-line summary of a person used everywhere: name, gender, personality, groups and ranks, clothes, ♥. */
 export function summary(w: World, p: number, onClick?: () => void): HTMLElement {
   return h(
     'div',
@@ -129,14 +145,15 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, wd: numb
   ctx.closePath();
 }
 
-/** A person's figure on its own little canvas, for conversation cards. */
-export function portrait(w: World, p: number, size = 56): HTMLCanvasElement {
+/** A person standing at full height on their own canvas, for the conversation arena. */
+export function figure(w: World, p: number, scale: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
-  c.width = size * 2;
-  c.height = size * 2;
-  c.style.width = `${size}px`;
-  c.style.height = `${size}px`;
+  const [wd, ht] = [30 * scale, 54 * scale];
+  c.width = wd * 2;
+  c.height = ht * 2;
+  c.style.width = `${wd}px`;
+  c.style.height = `${ht}px`;
   const ctx = c.getContext('2d');
-  if (ctx) drawPerson(ctx, w, p, size, size * 1.85, 2.1);
+  if (ctx) drawPerson(ctx, w, p, wd, (ht - 3) * 2, scale * 2);
   return c;
 }

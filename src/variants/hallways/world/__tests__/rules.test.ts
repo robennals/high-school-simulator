@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createWorld } from '../create';
+import { propHint } from '../looks';
 import { beginPeriod, finishPeriod, isOver } from '../day';
 import { ranksConsistent } from '../standing';
 import { attack, friendly, like, setLike } from '../liking';
 import { bid, canSplit, cleanup, defectors, groupsOf, join, resort, split, support } from '../rank';
 import { PLAYER } from '../types';
-import { moves, playMove, startVisit, type Event, type Move } from '../visit';
+import { complimentGrounds, moves, orderKey, playMove, startVisit, type Event, type Move } from '../visit';
 
 const you = { name: 'Sam Player', gender: 'girl' as const, strength: 'arts' as const, look: 'sporty' as const };
 
@@ -25,6 +26,13 @@ describe('creating a school', () => {
     const w = createWorld(1, you, { people: 80, groups: 8 });
     expect(w.n).toBe(81);
     expect(w.groups.length).toBe(8);
+  });
+
+  it('gives everyone a different first name, the player included', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const firsts = createWorld(seed, you).people.map((p) => p.name.split(' ')[0]);
+      expect(new Set(firsts).size).toBe(firsts.length);
+    }
   });
 
   it('starts with nobody known', () => {
@@ -293,6 +301,43 @@ describe('what the player knows', () => {
     }
   });
 
+  it('learns nothing about a group from meeting one of its members alone', () => {
+    const w = createWorld(12, you);
+    const g = w.groups[0];
+    const loner = w.people.find((p) => p.id !== PLAYER && !w.groups.some((x) => x.members.includes(p.id)))!.id;
+    startVisit(w, [g.members[1], loner], true);
+    expect(w.know.groups[`${g.members[1]}:${g.id}`]).toBeUndefined();
+  });
+
+  it('learns a group, and how a pair ranks, only for members seen together', () => {
+    const w = createWorld(13, you);
+    const g = w.groups[0];
+    const [a, b, c] = g.members.slice(1, 4);
+    startVisit(w, [a, b], true);
+    expect(w.know.groups[`${a}:${g.id}`]).toBe(true);
+    expect(w.know.groups[`${b}:${g.id}`]).toBe(true);
+    expect(w.know.order[orderKey(g.id, a, b)]).toBe(true);
+    startVisit(w, [c], true);
+    expect(w.know.groups[`${c}:${g.id}`]).toBeUndefined();
+    expect(w.know.order[orderKey(g.id, a, c)]).toBeUndefined();
+    // Nobody here led anything, so the head stays unknown.
+    expect(Object.keys(w.know.heads)).toHaveLength(0);
+  });
+
+  it('learns who leads a group by seeing them call its plan', () => {
+    const w = createWorld(14, you);
+    const g = w.groups[0];
+    const head = g.members[0];
+    let calls = 0;
+    for (let i = 0; i < 40 && !calls; i++) {
+      const v = startVisit(w, g.members.slice(0, 3), true);
+      if (v.event.kind === 'call') calls++;
+      else expect(w.know.heads[`${head}:${g.id}`]).toBeUndefined();
+    }
+    expect(calls).toBe(1);
+    expect(w.know.heads[`${head}:${g.id}`]).toBe(true);
+  });
+
   it('learns who is in a group on joining it', () => {
     const w = createWorld(11, you);
     const g = w.groups[0];
@@ -300,6 +345,26 @@ describe('what the player knows', () => {
     v.event = { kind: 'invite', actor: g.members[0], group: g.id };
     playMove(w, v, { kind: 'answer', answer: 'accept' });
     for (const m of g.members) expect(w.know.groups[`${m}:${g.id}`]).toBe(true);
+  });
+});
+
+describe('what you can compliment someone on', () => {
+  it('offers no compliments with nothing to go on, and a hint from what they carry', () => {
+    const w = createWorld(15, you);
+    const bare = w.people.find((p) => p.id !== PLAYER && !p.prop)!;
+    expect(complimentGrounds(w, bare.id)).toEqual([]);
+    const v = startVisit(w, [bare.id], true);
+    expect(moves(w, v).some((o) => o.move.kind === 'compliment')).toBe(false);
+    const carrier = w.people.find((p) => p.id !== PLAYER && p.prop)!;
+    const prop = carrier.prop!;
+    expect(complimentGrounds(w, carrier.id)).toContainEqual({ ability: propHint(prop), why: `their ${prop.replace(/^an? /, '')}`, sure: false });
+  });
+
+  it('knows for sure what someone is good at after asking, or seeing them show off', () => {
+    const w = createWorld(16, you);
+    const p = w.people.find((x) => x.id !== PLAYER && !x.prop)!;
+    w.know.showedOff[`${p.id}:${p.traits.strength}`] = true;
+    expect(complimentGrounds(w, p.id)).toEqual([{ ability: p.traits.strength, why: 'when you saw them show off', sure: true }]);
   });
 });
 
