@@ -73,6 +73,7 @@ popular while not being liked. Noticed feeds nothing: no rank, no invitations, n
 ## The world
 
 - **About 40 people** (my call, so the whole graph fits on one screen and can be read), plus you.
+  Larger schools are expected later, so the number of people and groups must be settings, not built in.
   Names and looks come from `src/sim/content.ts`.
 - **5 groups** (my call), each with a name and a colour: for example Soccer, Drama, Gamers, Band and
   "the Lunch Table" (a group that isn't about an activity). Each group has 5–10 members. Most people are in
@@ -120,6 +121,7 @@ Each round:
    |---|---|---|
    | **Attack:** A mocks B | low niceness, high status drive, usually aimed down the ranks | Back up B · Laugh along · Stay out |
    | **Ask for help:** A has a problem | anyone | Help A |
+   | **The group needs something:** e.g. Drama needs sets painted, Soccer is a player short | a cluster mostly from one group | Pitch in |
    | **Leader's call:** the head decides the plan | the cluster's highest-ranked group member | Go along · Push back |
    | **Show off:** A shows their strength | high status drive | Admire A |
    | **Invite you:** A invites you to join their group | a member, when the group's score for you passes a threshold (see Rank) | Accept · Decline |
@@ -132,8 +134,6 @@ Each round:
    - **Chat with A** (1 energy): a small rise in liking, and a chance to reveal one of A's traits.
    - **Ask about A** (1): reveals one trait for sure, with a smaller rise in liking.
    - **Compliment A** (1): a bigger rise if it matches A's strength, and a small drop if it misses.
-   - **Pitch in for the group** (2): when most of the cluster are from one group. You do something
-     for the group as a whole (lesson 6).
    - **Tease A** (1): an attack by you, with the attack rules below.
    - **Bid for head** of a group (0): only when its head is in the cluster (see Rank).
    - **Start your own group** (0): only when the conditions in Factions hold.
@@ -164,7 +164,7 @@ arrow on the graph, and the end-of-week summary explains the biggest ones.
 | Laugh along | B −10, attacker +2 | an attack by you on B, under the attack rules |
 | Go along with the head | head +5 | lower ranks see you as a follower: none of them gain |
 | Push back on the head | head −8 | others +3 each, if they like the head less than they like you |
-| Pitch in | +4 from each group member present, +2 from each one absent | lesson 6 |
+| Pitch in (2 energy) | +4 from each group member present, +2 from each one absent; ×1.5 if the need matches your strength | lesson 6: helping, at the level of the group |
 | Tease A | A −15 | see the attack rules |
 
 ### The witness rule (lesson 2)
