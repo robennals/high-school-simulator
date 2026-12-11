@@ -1,0 +1,331 @@
+/* Circles: its own screens cover the 3D school. The shared styles are in src/game/style.css. */
+
+body.circles #ui {
+  overflow-y: auto;
+  background: #f6f1e7;
+}
+
+.c-screen {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 16px 20px 40px;
+}
+
+.c-screen h2 {
+  margin: 14px 0 10px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.c-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  background: white;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.c-top h2 {
+  margin: 0;
+  flex: 1;
+}
+
+.c-when {
+  font-weight: bold;
+}
+
+.c-energy .dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 3px;
+  border-radius: 50%;
+  border: 1.5px solid var(--move);
+}
+
+.c-energy .dot.on {
+  background: var(--move);
+}
+
+.c-mine {
+  flex: 1;
+}
+
+.c-noticed {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.c-chip {
+  display: inline-block;
+  margin: 2px 4px 2px 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: white;
+  font-size: 0.8em;
+  white-space: nowrap;
+}
+
+.c-heart {
+  font-weight: bold;
+  margin: 0 8px;
+}
+
+.c-heart.pos {
+  color: var(--warm);
+}
+
+.c-heart.neg {
+  color: var(--edge);
+}
+
+.c-heart.unknown {
+  color: var(--stall);
+}
+
+.c-clusters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.c-cluster,
+.c-person {
+  background: white;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.c-cluster h3 {
+  margin: 0 0 6px;
+}
+
+.c-cluster button.big {
+  margin-top: 8px;
+  width: 100%;
+}
+
+.c-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 3px 0;
+}
+
+.c-name {
+  font-weight: bold;
+}
+
+.c-skip {
+  margin-top: 16px;
+}
+
+.c-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.c-person {
+  position: relative;
+  cursor: pointer;
+}
+
+.c-person.selected {
+  border-color: var(--belong);
+  box-shadow: 0 0 0 3px rgba(61, 123, 217, 0.3);
+}
+
+.c-delta {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  font-weight: bold;
+  animation: c-pop 0.6s ease-out;
+}
+
+.c-delta.pos,
+.c-changes .pos {
+  color: var(--warm);
+}
+
+.c-delta.neg,
+.c-changes .neg {
+  color: var(--edge);
+}
+
+@keyframes c-pop {
+  from {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+.c-traits .trait {
+  display: inline-block;
+  margin: 3px 6px 0 0;
+  font-size: 0.8em;
+}
+
+.c-traits .trait.unknown {
+  color: var(--stall);
+}
+
+.c-log {
+  margin: 14px 0 6px;
+  padding: 10px 12px;
+  background: #fffdf7;
+  border-left: 4px solid var(--move);
+  min-height: 2em;
+}
+
+.c-log .latest {
+  font-weight: bold;
+}
+
+.c-changes {
+  font-size: 0.9em;
+  margin-bottom: 8px;
+}
+
+.c-moves > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.c-moves button.answer {
+  border-color: var(--belong);
+  box-shadow: 0 2px 0 var(--belong);
+}
+
+.c-moves button.mean {
+  border-color: var(--edge);
+  box-shadow: 0 2px 0 var(--edge);
+}
+
+.c-moves button.power {
+  background: #fff4d6;
+}
+
+.c-abilities button.known {
+  background: #e6f6ec;
+  border-color: var(--warm);
+}
+
+.c-map-wrap {
+  display: flex;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.circles-map {
+  flex: 1;
+  min-width: 0;
+  background: white;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+}
+
+.circles-map .map-node {
+  cursor: pointer;
+}
+
+.circles-map .map-node.selected circle:last-of-type {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+.circles-map .node-label {
+  font-size: 11px;
+  fill: var(--ink);
+}
+
+.circles-map .group-label {
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.circles-map .crown {
+  font-size: 14px;
+}
+
+.circles-map .rival {
+  font-size: 14px;
+  font-weight: bold;
+  fill: var(--edge);
+}
+
+.circles-map .drift.up {
+  fill: var(--warm);
+}
+
+.circles-map .drift.down {
+  fill: var(--edge);
+}
+
+.c-side {
+  width: 280px;
+  background: white;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+
+.c-history {
+  padding-left: 18px;
+  font-size: 0.85em;
+}
+
+.c-summary ul {
+  line-height: 1.6;
+}
+
+.c-lesson {
+  margin: 14px 0;
+  padding: 12px 16px;
+  background: #eef5ff;
+  border: 2px solid var(--belong);
+  border-radius: 12px;
+}
+
+.c-lesson h3 {
+  margin: 4px 0;
+}
+
+.c-lesson-tag {
+  color: var(--belong);
+  font-size: 0.8em;
+  font-weight: bold;
+  text-transform: uppercase;
+}
+
+.c-setup {
+  max-width: 640px;
+}
+
+.c-setup input {
+  font: inherit;
+  padding: 4px 8px;
+}
+
+.c-setup .c-abilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.c-setup-go {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}

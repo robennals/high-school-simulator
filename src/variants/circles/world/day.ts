@@ -138,6 +138,8 @@ function meannessCatchesUp(w: World): void {
 function politics(w: World): void {
   const { rng } = w;
   for (const g of aliveGroups(w)) {
+    // A new head gets at least a week before the people in the game challenge them.
+    if (w.day - g.since < w.settings.daysPerWeek) continue;
     const head = g.members[0];
     for (const m of g.members.slice(1)) {
       if (m === PLAYER || !g.alive || g.members[0] !== head || !g.members.includes(m)) continue;

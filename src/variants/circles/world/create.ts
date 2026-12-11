@@ -96,7 +96,7 @@ function makeGroups(rng: Rng, s: Settings): Group[] {
   let at = 0;
   for (let g = 0; g < s.groups; g++) {
     const size = clamp(perGroup + rng.int(3) - 1, 5, 8);
-    groups.push({ id: g, name: GROUP_NAMES[g % GROUP_NAMES.length], color: g, members: ids.slice(at, at + size), alive: true });
+    groups.push({ id: g, name: GROUP_NAMES[g % GROUP_NAMES.length], color: g, members: ids.slice(at, at + size), alive: true, since: 0 });
     at += size;
   }
   for (const g of groups) {

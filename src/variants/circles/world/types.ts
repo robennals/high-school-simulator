@@ -127,6 +127,8 @@ export interface Group {
   /** In rank order: members[0] is the head. */
   members: number[];
   alive: boolean;
+  /** The day the current head took over (or the group started). The people in the game don't bid within a week of it. */
+  since: number;
 }
 
 /** An attack someone made, and who knows about it. */

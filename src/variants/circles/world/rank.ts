@@ -77,6 +77,7 @@ export function bid(w: World, person: number, g: Group, seen = true): boolean {
   const won = support(w, g, person) > support(w, g, head);
   if (won) {
     g.members = [person, head, ...g.members.filter((m) => m !== person && m !== head)];
+    g.since = w.day;
     addLike(w, head, person, TUNING.oldHead, `${who(w, person)} took over ${g.name} from them`, seen);
     w.news.push({ day: w.day, text: `${name(w, person)} took over ${g.name} from ${name(w, head)}.` });
   } else {
@@ -116,7 +117,7 @@ export function split(w: World, person: number, g: Group, groupName: string, see
   const used = new Set(aliveGroups(w).map((x) => x.color));
   let color = 0;
   while (used.has(color) && color < PALETTE_SIZE - 1) color++;
-  const made: Group = { id: w.groups.length, name: groupName, color, members: [person, ...going], alive: true };
+  const made: Group = { id: w.groups.length, name: groupName, color, members: [person, ...going], alive: true, since: w.day };
   w.groups.push(made);
   g.members = g.members.filter((m) => m !== person && !going.includes(m));
   addLike(w, head, person, TUNING.splitOldHead, `${who(w, person)} split off from ${g.name}`, seen);
