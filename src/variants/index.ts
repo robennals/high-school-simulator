@@ -20,6 +20,12 @@ export const VARIANTS: readonly VariantEntry[] = [
     blurb: 'Rise in groups by being liked: work out who leads what, win people over, then take over or split off.',
     load: () => import('./circles').then((m) => m.variant),
   },
+  {
+    id: 'hallways',
+    name: 'Hallways',
+    blurb: 'Circles as an RPG: walk your character up to groups, and talk to them in turn-based battles of social moves.',
+    load: () => import('./hallways').then((m) => m.variant),
+  },
 ];
 
 /** The variant with this id, or the default. */
