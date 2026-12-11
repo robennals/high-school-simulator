@@ -279,3 +279,26 @@ describe('review fixes', () => {
     expect(defectors(w, leader, g)).not.toContain(PLAYER);
   });
 });
+
+describe('what the player knows', () => {
+  it('learns only the names of people they see before school, not their groups or ranks', () => {
+    const w = createWorld(10, you);
+    const p = beginPeriod(w);
+    for (const i of p.shown) {
+      for (const x of p.clusters[i]) {
+        expect(w.know.seen[x]).toBe(1);
+        expect(w.know.met[x]).toBe(0);
+        expect(Object.keys(w.know.groups).some((k) => k.startsWith(`${x}:`))).toBe(false);
+      }
+    }
+  });
+
+  it('learns who is in a group on joining it', () => {
+    const w = createWorld(11, you);
+    const g = w.groups[0];
+    const v = startVisit(w, [g.members[0]], true);
+    v.event = { kind: 'invite', actor: g.members[0], group: g.id };
+    playMove(w, v, { kind: 'answer', answer: 'accept' });
+    for (const m of g.members) expect(w.know.groups[`${m}:${g.id}`]).toBe(true);
+  });
+});

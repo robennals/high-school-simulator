@@ -80,16 +80,24 @@ export function startVisit(w: World, cluster: number[], withPlayer: boolean): Vi
   return v;
 }
 
-/** The player has been in a cluster with this person: their ♥ and groups show from now on. */
+/** The player has been in a cluster with this person: their ♥, groups and ranks show from now on. */
 export function meet(w: World, p: number): void {
   w.know.met[p] = 1;
-  see(w, p);
-}
-
-/** The player has seen this person and which groups they're in. */
-export function see(w: World, p: number): void {
   w.know.seen[p] = 1;
   for (const g of groupsOf(w, p)) w.know.groups[`${p}:${g.id}`] = true;
+}
+
+/** The player has seen this person around: they know their name, and nothing else yet. */
+export function see(w: World, p: number): void {
+  w.know.seen[p] = 1;
+}
+
+/** The player is in this group, so they know who else is in it. */
+export function learnGroup(w: World, g: Group): void {
+  for (const m of g.members) {
+    w.know.seen[m] = 1;
+    w.know.groups[`${m}:${g.id}`] = true;
+  }
 }
 
 export function others(v: Visit): number[] {
@@ -292,6 +300,7 @@ function playerMove(w: World, v: Visit, move: Move): void {
     case 'split': {
       const g = w.groups[move.group];
       const made = split(w, P, g, move.name);
+      learnGroup(w, made);
       v.log.push(`You split off from ${g.name} and start ${made.name}, with ${made.members.length - 1} others.`);
       return;
     }
@@ -345,7 +354,7 @@ function answer(w: World, v: Visit, a: Answer, e: Event): void {
     v.log.push(`You tell ${name(e.actor)} that was impressive.`);
   } else if (a === 'accept' && e.kind === 'invite') {
     join(w, P, w.groups[e.group]);
-    for (const p of v.cluster) see(w, p);
+    learnGroup(w, w.groups[e.group]);
     v.log.push(`You join ${w.groups[e.group].name}.`);
   } else if (a === 'callOut' && e.kind === 'snub') {
     addLike(w, e.actor, P, TUNING.callOutSnubber, 'you called them out');

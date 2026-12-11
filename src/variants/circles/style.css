@@ -6,7 +6,7 @@ body.circles #ui {
 }
 
 .c-screen {
-  max-width: 1200px;
+  max-width: 1500px;
   margin: 0 auto;
   padding: 16px 20px 40px;
 }
@@ -222,15 +222,22 @@ body.circles #ui {
   border-color: var(--warm);
 }
 
-.c-map-wrap {
-  display: flex;
-  gap: 14px;
-  margin-top: 12px;
+.c-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 440px;
+  gap: 18px;
+  align-items: start;
+}
+
+@media (max-width: 1000px) {
+  .c-layout {
+    grid-template-columns: 1fr;
+  }
 }
 
 .circles-map {
-  flex: 1;
-  min-width: 0;
+  display: block;
+  width: 100%;
   background: white;
   border: 2px solid var(--ink);
   border-radius: 12px;
@@ -274,11 +281,22 @@ body.circles #ui {
 }
 
 .c-side {
-  width: 280px;
+  position: sticky;
+  top: 10px;
+  margin-top: 14px;
   background: white;
   border: 2px solid var(--ink);
   border-radius: 12px;
   padding: 10px 14px;
+}
+
+.c-side h3 {
+  margin: 4px 0 8px;
+}
+
+.c-map-help {
+  font-size: 0.85em;
+  color: var(--muted);
 }
 
 .c-history {

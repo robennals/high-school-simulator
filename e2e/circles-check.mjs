@@ -24,7 +24,11 @@ let shotVisit = false;
 for (let period = 0; period < 15; period++) {
   await page.waitForSelector('.c-clusters, .c-summary');
   if (await page.$('.c-summary')) break;
-  if (period === 0) await page.screenshot({ path: `${out}/circles-2-now.png` });
+  if (period === 0) {
+    await page.screenshot({ path: `${out}/circles-2-now.png` });
+    // Before meeting anyone you know names only: no group chips on the clusters.
+    if (await page.$('.c-cluster .c-chip')) errors.push('groups shown before meeting anyone');
+  }
   const join = await page.$('.c-cluster button.big:not([disabled])');
   if (!join) {
     await page.click('.c-skip');
@@ -48,12 +52,10 @@ for (let period = 0; period < 15; period++) {
     }
   }
   if (period === 4) {
-    await page.waitForSelector('.c-map-btn');
-    await page.click('.c-map-btn');
-    await page.waitForSelector('.circles-map');
+    // The map is always beside the main view: click someone on it to see what you know about them.
+    await page.waitForSelector('.c-side .circles-map');
     await page.click('.circles-map .map-node:nth-of-type(3)').catch(() => {});
     await page.screenshot({ path: `${out}/circles-4-map.png` });
-    await page.click('.c-mapscreen button:has-text("Back")');
   }
 }
 await page.waitForSelector('.c-summary', { timeout: 10000 });

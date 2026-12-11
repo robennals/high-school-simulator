@@ -73,7 +73,7 @@ export class CirclesGame {
 
   // ---------------------------------------------------------------- shared pieces
 
-  private topBar(onMap: () => void): HTMLElement {
+  private topBar(): HTMLElement {
     const w = this.w;
     const mine = groupsOf(w, PLAYER);
     return h(
@@ -83,8 +83,12 @@ export class CirclesGame {
       h('div', { class: 'c-energy', title: 'Energy: moves cost 0–2, and it refills each morning' }, 'Energy ', ...Array.from({ length: w.settings.energyPerDay }, (_, i) => h('span', { class: i < w.energy ? 'dot on' : 'dot' }))),
       h('div', { class: 'c-mine' }, ...(mine.length ? mine.map((g) => this.chip(g.id, PLAYER)) : [h('span', { class: 'muted' }, 'In no group yet')])),
       h('div', { class: 'c-noticed', title: 'Noticed: how much attention your put-downs got you. It counts for nothing.' }, `Noticed ${w.people[PLAYER].noticed}`),
-      h('button', { class: 'c-map-btn', onclick: onMap }, 'Map'),
     );
+  }
+
+  /** A screen: the top bar, the view's own content, and the map of what you know beside it. */
+  private screen(redraw: () => void, ...main: (HTMLElement | null)[]): HTMLElement {
+    return h('div', { class: 'c-screen fade-in' }, this.topBar(), h('div', { class: 'c-layout' }, h('div', { class: 'c-main' }, ...main), this.mapPanel(redraw)));
   }
 
   /** A group chip: the group's name and the person's rank in it. */
@@ -121,38 +125,24 @@ export class CirclesGame {
 
   // ---------------------------------------------------------------- the map
 
-  private mapView(): Promise<void> {
-    return new Promise((resolve) => {
-      const draw = () => {
-        const w = this.w;
-        const sel = this.selectedOnMap;
-        fill(
-          this.root,
-          h(
-            'div',
-            { class: 'c-screen c-mapscreen fade-in' },
-            h('div', { class: 'c-top' }, h('h2', null, 'Your map of the school'), h('button', { class: 'big', onclick: () => resolve() }, 'Back')),
-            h(
-              'div',
-              { class: 'c-map-wrap' },
-              drawMap(w, this.layout, this.drift(), sel, (id) => ((this.selectedOnMap = id), draw())),
-              h('div', { class: 'c-side' }, sel === null ? this.mapHelp() : this.personPanel(sel, () => ((this.selectedOnMap = null), draw()))),
-            ),
-          ),
-        );
-      };
-      draw();
-    });
+  /** The map of everything you know about the school, always beside the main view. */
+  private mapPanel(redraw: () => void): HTMLElement {
+    const sel = this.selectedOnMap;
+    return h(
+      'div',
+      { class: 'c-side' },
+      h('h3', null, 'What you know'),
+      drawMap(this.w, this.layout, this.drift(), sel, (id) => ((this.selectedOnMap = id), redraw())),
+      sel === null ? this.mapHelp() : this.personPanel(sel, () => ((this.selectedOnMap = null), redraw())),
+    );
   }
 
   private mapHelp(): HTMLElement {
     return h(
       'div',
-      null,
-      h('h3', null, 'Reading the map'),
-      h('p', null, 'Grey: people you haven’t seen yet. Colour: the group you’ve seen them with (a dot inside for a second group). Bigger: higher rank.'),
-      h('p', null, 'The ring: how much they like you, green or red. 👑 heads a group. A red ! is a rival with more support than their head.'),
-      h('p', null, 'Lines: friendships you’ve seen. ▲▼: they changed their mind about you out of your sight this week.'),
+      { class: 'c-map-help' },
+      h('p', null, 'Only people you’ve seen are here. Grey: you know their name, but not their groups yet. Colour: their group (a dot inside for a second one). Bigger: higher rank.'),
+      h('p', null, 'Ring: how much they like you. 👑 heads a group, and a red ! is a rival with more support than their head. Lines: friendships you’ve seen. ▲▼: changed their mind about you out of your sight.'),
       h('p', null, 'Click someone to see what you know about them.'),
     );
   }
@@ -161,7 +151,8 @@ export class CirclesGame {
     const w = this.w;
     if (!w.know.seen[p]) return h('div', null, h('h3', null, 'Someone you haven’t seen yet'), h('p', null, 'Join more clusters to find out who’s who.'));
     const gs = knownGroups(w, p);
-    const history = w.changes.filter((c) => c.person === p).slice(-6);
+    // How their feelings changed shows only once you've met them, like their ♥.
+    const history = w.know.met[p] ? w.changes.filter((c) => c.person === p).slice(-6) : [];
     return h(
       'div',
       null,
@@ -177,8 +168,12 @@ export class CirclesGame {
   // ---------------------------------------------------------------- now
 
   private clusterTitle(cluster: number[]): string {
+    // Named for a group only once you know at least half of them are in it.
+    const people = cluster.filter((p) => p !== PLAYER);
     const g = mainGroup(this.w, cluster);
-    const title = g ? `${g.name} crowd` : 'A mixed crowd';
+    const known = g ? people.filter((p) => this.w.know.groups[`${p}:${g.id}`]).length : 0;
+    if (!g || known * 2 < people.length) return `${people.length} people`;
+    const title = `${g.name} crowd`;
     return title[0].toUpperCase() + title.slice(1);
   }
 
@@ -188,10 +183,8 @@ export class CirclesGame {
         const w = this.w;
         fill(
           this.root,
-          h(
-            'div',
-            { class: 'c-screen fade-in' },
-            this.topBar(() => this.mapView().then(draw)),
+          this.screen(
+            draw,
             h('h2', null, `${PERIOD_NAMES[w.period]}: who do you go and stand with?`),
             h(
               'div',
@@ -244,10 +237,8 @@ export class CirclesGame {
         for (const c of recent) delta.set(c.person, (delta.get(c.person) ?? 0) + c.delta);
         fill(
           this.root,
-          h(
-            'div',
-            { class: 'c-screen fade-in' },
-            this.topBar(() => this.mapView().then(draw)),
+          this.screen(
+            draw,
             h('h2', null, `${this.clusterTitle(v.cluster)} · round ${Math.min(v.round + 1, w.settings.roundsPerVisit)} of ${w.settings.roundsPerVisit}`),
             h(
               'div',

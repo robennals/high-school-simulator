@@ -227,20 +227,24 @@ by 40, and anyone who stayed drops by 10. The people in the game can split group
 - **If a head leaves a group, rank 2 becomes head.**
 - **Colours** come from a fixed palette of 8.
 
-## The two views
+## The views
 
-- **Graph view:** everyone as a node.
-  - **Unknown people are grey.** You know someone once you've been in a cluster with them, or seen
-    them in one on the "Now" view.
-  - **A node's colour** is its group (two colours if the person is in two groups), and only once you've
-    seen them with that group. **Size** shows their rank, once known. A ring shows how much they like
-    you (♥).
+- **What you know (the map):** always on screen, beside the Now view and the Visit view. It holds only
+  what you've learned, so it starts almost empty and fills in as you play.
+  - **Someone appears once you've seen them** in a cluster on the Now view. At first you know only
+    their name: they're a grey dot around the edge.
+  - **Groups and ranks show once you've met them** (been in a cluster with them), or once you join a
+    group (you then know everyone in it). Their dot then takes the group's colour (with a dot inside for
+    a second group) and moves to that group, and **size** shows their rank. A ring shows how much they
+    like you (♥).
   - **Lines between people** are friendships you've seen in clusters, thicker for stronger ones.
     Heads have a crown, and rivals have a marker.
-  - **Clicking a node** shows what you know about that person: their traits as revealed so far
-    (unrevealed ones show "?"), their groups and ranks, and your history together.
-- **Now view:** the clusters you can join this period, each showing who's in it, their ♥ for you, and
-  their groups and ranks as you know them. This is the main view; the graph is one tap away.
+  - **Clicking someone** shows what you know about them: their traits as revealed so far (unrevealed
+    ones show "?"), their groups and ranks, and, once you've met them, how their feelings about you
+    have changed.
+- **Now view:** the clusters you can join this period. Before you've met someone you see only their
+  name, with ♥ "?" and no groups or ranks. A cluster is called "Drama crowd" only once you know at least
+  half of its people are in Drama; otherwise it's just "3 people".
 - **Visit view:** the round-by-round screen sketched above. Every change in liking shows next to its
   cause, for example "Theo ♥ +20 (you backed him up)" and "Jordan ♥ −15".
 
