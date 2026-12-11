@@ -3,6 +3,7 @@ import { createWorld } from '../create';
 import { attack, friendly, like, setLike } from '../liking';
 import { bid, canSplit, cleanup, defectors, groupsOf, join, resort, split } from '../rank';
 import { PLAYER } from '../types';
+import { moves, playMove, startVisit, type Event, type Move } from '../visit';
 
 const you = { name: 'Sam Player', strength: 'arts' as const };
 
@@ -125,5 +126,74 @@ describe('rank, bids and splits', () => {
     for (const m of g.members) setLike(w, m, g.members.at(-1)!, 100);
     resort(w);
     expect(g.members[0]).toBe(head);
+  });
+});
+
+describe('a visit', () => {
+  /** A visit with the player and three others, and a chosen event. */
+  const visitWith = (seed: number, event: Event) => {
+    const w = createWorld(seed, you);
+    const v = startVisit(w, [1, 2, 3], true);
+    v.event = event;
+    return { w, v };
+  };
+
+  it('makes backing someone up the biggest single rise in liking of any move', () => {
+    const rise = (move: Move, event: Event, target: number) => {
+      const { w, v } = visitWith(5, event);
+      for (const p of [1, 2, 3]) w.people[p].traits.common = 1;
+      w.people[target].traits.strength = 'arts';
+      const before = like(w, target, PLAYER);
+      playMove(w, v, move);
+      return like(w, target, PLAYER) - before;
+    };
+    const backUp = rise({ kind: 'answer', answer: 'backUp' }, { kind: 'attack', actor: 2, target: 1 }, 1);
+    const others = [
+      rise({ kind: 'chat', target: 1 }, { kind: 'quiet' }, 1),
+      rise({ kind: 'compliment', target: 1, ability: 'arts' }, { kind: 'quiet' }, 1),
+      rise({ kind: 'answer', answer: 'help' }, { kind: 'help', asker: 1, area: 'arts' }, 1),
+      rise({ kind: 'answer', answer: 'admire' }, { kind: 'showoff', actor: 1, area: 'arts' }, 1),
+    ];
+    for (const r of others) expect(backUp).toBeGreaterThan(r);
+  });
+
+  it('disables moves that cost energy when you have none, but you can still leave', () => {
+    const { w, v } = visitWith(6, { kind: 'attack', actor: 2, target: 1 });
+    w.energy = 0;
+    const opts = moves(w, v);
+    expect(opts.find((o) => o.move.kind === 'chat')!.enabled).toBe(false);
+    expect(opts.find((o) => o.move.kind === 'answer' && o.move.answer === 'backUp')!.enabled).toBe(false);
+    expect(opts.find((o) => o.move.kind === 'leave')!.enabled).toBe(true);
+    playMove(w, v, { kind: 'leave' });
+    expect(v.over).toBe(true);
+  });
+
+  it('never leaves you better liked overall for laughing along than for staying out', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const total = (answer: 'laughAlong' | 'stayOut') => {
+        const { w, v } = visitWith(seed, { kind: 'attack', actor: 2, target: 1 });
+        const before = w.changes.length;
+        playMove(w, v, { kind: 'answer', answer });
+        return w.changes.slice(before).filter((c) => c.cause.includes('laugh')).reduce((s, c) => s + c.delta, 0);
+      };
+      expect(total('laughAlong')).toBeLessThan(total('stayOut'));
+    }
+  });
+
+  it('ends when there is nobody left to talk to', () => {
+    const w = createWorld(7, you);
+    const v = startVisit(w, [], true);
+    playMove(w, v, { kind: 'answer', answer: 'stayOut' });
+    expect(v.over).toBe(true);
+  });
+
+  it('shows the people met, and their groups', () => {
+    const w = createWorld(8, you);
+    const g = w.groups[0];
+    startVisit(w, g.members.slice(0, 3), true);
+    for (const p of g.members.slice(0, 3)) {
+      expect(w.know.met[p]).toBe(1);
+      expect(w.know.groups[`${p}:${g.id}`]).toBe(true);
+    }
   });
 });
