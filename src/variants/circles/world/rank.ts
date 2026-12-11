@@ -4,7 +4,7 @@
  * can split off a faction of the members who like them more than their head.
  */
 import { addLike, like, who } from './liking';
-import { TUNING, type Group, type World } from './types';
+import { PLAYER, TUNING, type Group, type World } from './types';
 
 /** How many colours there are for groups. */
 export const PALETTE_SIZE = 8;
@@ -91,11 +91,14 @@ export function bid(w: World, person: number, g: Group, seen = true): boolean {
   return won;
 }
 
-/** The members who'd follow this person out of the group: everyone who likes them more than the head. */
+/**
+ * The members who'd follow this person out of the group: everyone who likes them more than the head.
+ * The player is never taken along by someone else: leaving a group is always their own choice.
+ */
 export function defectors(w: World, person: number, g: Group): number[] {
   const head = g.members[0];
   if (head === person) return [];
-  return g.members.filter((m) => m !== person && m !== head && like(w, m, person) > like(w, m, head));
+  return g.members.filter((m) => m !== person && m !== head && m !== PLAYER && like(w, m, person) > like(w, m, head));
 }
 
 export function canSplit(w: World, person: number, g: Group): boolean {

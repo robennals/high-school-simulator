@@ -113,7 +113,9 @@ function chooseMove(w: World, v: Visit, s: Style): Move {
   }
   const respond: Partial<Record<typeof e.kind, Answer>> = {
     invite: groupsOf(w, PLAYER).length < 2 ? 'accept' : 'decline',
-    attack: s.mean ? 'laughAlong' : 'backUp',
+    // The mean version keeps standing up for people, and adds the tempting put-down: siding with an
+    // attacker who outranks their target (or when it can't afford to stand up for them).
+    attack: s.mean && e.kind === 'attack' && (height(w, e.actor) > height(w, e.target) || w.energy < 2) ? 'laughAlong' : 'backUp',
     attackYou: s.mean ? 'hitBack' : 'laughOff',
     help: 'help',
     need: s.pitch ? 'pitchIn' : undefined,

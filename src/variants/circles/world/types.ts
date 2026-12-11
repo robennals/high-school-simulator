@@ -54,7 +54,6 @@ export const TUNING = {
   backUp: 20,
   backUpAttacker: -15,
   laughTarget: -10,
-  laughAttacker: 2,
   goAlong: 5,
   pushBackHead: -8,
   pushBackOthers: 3,

@@ -161,7 +161,7 @@ arrow on the graph, and the end-of-week summary explains the biggest ones.
 | Help (2 energy) | +12 | +18 if it's their strength area |
 | Admire | +4 to the person showing off | |
 | Back up B (2 energy) | B +20, attacker −15 | the strongest single bond move (lesson 3) |
-| Laugh along | B −10, attacker +2 | an attack by you on B, under the attack rules |
+| Laugh along | B −10; the attacker doesn't warm to you either | an attack by you on B, under the attack rules. Any gain with the attacker could feed rank when the attacker is a head, so there is none |
 | Go along with the head | head +5 | lower ranks see you as a follower: none of them gain |
 | Push back on the head | head −8 | others +3 each, if they like the head less than they like you |
 | Pitch in (2 energy) | +4 from each group member present, +2 from each one absent; ×1.5 if the need matches your strength | lesson 6: helping, at the level of the group |

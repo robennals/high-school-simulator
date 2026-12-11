@@ -3,7 +3,7 @@ import { createWorld } from '../create';
 import { beginPeriod, finishPeriod, isOver } from '../day';
 import { ranksConsistent } from '../standing';
 import { attack, friendly, like, setLike } from '../liking';
-import { bid, canSplit, cleanup, defectors, groupsOf, join, resort, split } from '../rank';
+import { bid, canSplit, cleanup, defectors, groupsOf, join, resort, split, support } from '../rank';
 import { PLAYER } from '../types';
 import { moves, playMove, startVisit, type Event, type Move } from '../visit';
 
@@ -176,7 +176,7 @@ describe('a visit', () => {
         const { w, v } = visitWith(seed, { kind: 'attack', actor: 2, target: 1 });
         const before = w.changes.length;
         playMove(w, v, { kind: 'answer', answer });
-        return w.changes.slice(before).filter((c) => c.cause.includes('laugh')).reduce((s, c) => s + c.delta, 0);
+        return w.changes.slice(before).filter((c) => c.cause.includes('laugh') || c.cause.includes('put')).reduce((s, c) => s + c.delta, 0);
       };
       expect(total('laughAlong')).toBeLessThan(total('stayOut'));
     }
@@ -238,5 +238,44 @@ describe('a semester', () => {
     const p = beginPeriod(w);
     expect(p.shown.length).toBeLessThanOrEqual(5);
     for (const i of p.shown) for (const x of p.clusters[i]) expect(w.know.seen[x]).toBe(1);
+  });
+});
+
+describe('review fixes', () => {
+  it('never raises your support in a group for laughing along, even when its head is the attacker', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const w = createWorld(seed, you);
+      const g = w.groups[0];
+      join(w, PLAYER, g);
+      const head = g.members[0];
+      const outsider = w.groups[1].members.find((m) => !g.members.includes(m))!;
+      const mates = g.members.filter((m) => m !== head && m !== PLAYER).slice(0, 2);
+      for (const x of [head, ...mates]) {
+        setLike(w, x, outsider, -60);
+        w.people[x].traits.niceness = 0;
+      }
+      const v = startVisit(w, [head, outsider, ...mates], true);
+      v.event = { kind: 'attack', actor: head, target: outsider };
+      const before = support(w, g, PLAYER);
+      const mark = w.changes.length;
+      playMove(w, v, { kind: 'answer', answer: 'laughAlong' });
+      const fromLaugh = w.changes.slice(mark).filter((c) => c.delta > 0 && /laugh/.test(c.cause));
+      expect(fromLaugh).toEqual([]);
+      expect(support(w, g, PLAYER)).toBeLessThanOrEqual(before + 1e-9);
+    }
+  });
+
+  it('never takes the player along when someone else splits off', () => {
+    const w = createWorld(4, you);
+    const g = w.groups[0];
+    join(w, PLAYER, g);
+    const head = g.members[0];
+    const leader = g.members[1];
+    for (const m of g.members) {
+      if (m === head || m === leader) continue;
+      setLike(w, m, leader, 60);
+      setLike(w, m, head, 0);
+    }
+    expect(defectors(w, leader, g)).not.toContain(PLAYER);
   });
 });

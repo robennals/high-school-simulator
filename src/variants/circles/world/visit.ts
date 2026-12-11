@@ -315,8 +315,8 @@ function answer(w: World, v: Visit, a: Answer, e: Event): void {
     unlock(w, 3);
     v.log.push(`You stand up for ${name(e.target)}.`);
   } else if (a === 'laughAlong' && e.kind === 'attack') {
+    // Even the attacker doesn't warm to you for it: anti-social play never pays.
     attack(w, P, e.target, -TUNING.laughTarget, witnesses(v, P, e.target), 'you laughed at them');
-    addLike(w, e.actor, P, TUNING.laughAttacker, 'you laughed at their joke');
     unlock(w, 4);
     v.log.push(`You laugh along.`);
   } else if (a === 'help' && e.kind === 'help') {
@@ -387,7 +387,6 @@ function othersReact(w: World, v: Visit, playerAnswered: boolean): void {
           v.log.push(`${name(x)} stands up for ${name(e.target)}.`);
         } else if (t.niceness < 0 && like(w, x, e.actor) > 20 && rng.chance(0.35)) {
           attack(w, x, e.target, -TUNING.laughTarget, wit(x, e.target), '');
-          addLike(w, e.actor, x, TUNING.laughAttacker, '');
           v.log.push(`${name(x)} laughs along.`);
         }
       }
