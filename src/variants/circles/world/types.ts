@@ -2,7 +2,7 @@
  * Circles: the world's data. Everything here is plain arrays and objects (no Maps or Sets), so a world
  * saves as JSON. See docs/design/circles-variant.md.
  */
-import type { Ability } from '../../../sim/content';
+import type { Ability, Look } from '../../../sim/content';
 import type { Rng } from '../../../sim/rng';
 
 /** How big the school is and how long a semester runs. Larger schools are expected later, so nothing assumes these. */
@@ -58,8 +58,8 @@ export const TUNING = {
   pushBackHead: -8,
   pushBackOthers: 3,
   tease: -15,
-  pitchPresent: 4,
-  pitchAbsent: 2,
+  pitchPresent: 6,
+  pitchAbsent: 3,
   pitchStrength: 1.5,
   laughOffWitness: 2,
   ignoreWitness: -1,
@@ -87,6 +87,8 @@ export const TUNING = {
   oldHead: -30,
   splitOldHead: -40,
   splitStayers: -10,
+  /** A chat about the conversation starter someone wears or carries lands this much better. */
+  propChat: 1.5,
   /** Chance a chat reveals a trait. */
   chatReveal: 0.4,
 };
@@ -111,6 +113,10 @@ export interface Person {
   gender: 'boy' | 'girl';
   skin: number;
   hair: number;
+  /** What they wear: a clue to what they're good at, visible before you've met them. */
+  look: Look;
+  /** A conversation starter they wear or carry ("a soccer ball"), or null. Also a clue, and easy to chat about. */
+  prop: string | null;
   traits: Traits;
   /** Attacks they've made, decaying by 1 a week. Hidden. */
   meanness: number;

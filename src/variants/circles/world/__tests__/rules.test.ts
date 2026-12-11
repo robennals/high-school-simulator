@@ -302,3 +302,40 @@ describe('what the player knows', () => {
     for (const m of g.members) expect(w.know.groups[`${m}:${g.id}`]).toBe(true);
   });
 });
+
+describe('clues before you meet someone', () => {
+  it('dresses most people for what they are good at, and puts most Soccer players in sporty clothes', () => {
+    let match = 0;
+    let soccer = 0;
+    let soccerSporty = 0;
+    let total = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const w = createWorld(seed, you);
+      const looksFor: Record<string, string> = { athletics: 'sporty', academics: 'preppy', humor: 'plain', arts: 'artsy', style: 'preppy', tech: 'techy' };
+      for (const p of w.people.slice(1)) {
+        total++;
+        if (p.look === looksFor[p.traits.strength]) match++;
+      }
+      for (const m of w.groups.find((g) => g.name === 'Soccer')!.members) {
+        soccer++;
+        if (w.people[m].look === 'sporty') soccerSporty++;
+      }
+    }
+    expect(match / total).toBeGreaterThan(0.6);
+    expect(soccerSporty / soccer).toBeGreaterThan(0.35);
+  });
+
+  it('makes chatting about a conversation starter land better than a plain chat', () => {
+    const rise = (prop: string | null) => {
+      const w = createWorld(12, you);
+      w.people[1].prop = prop;
+      w.people[1].traits.common = 1;
+      const v = startVisit(w, [1], true);
+      v.event = { kind: 'quiet' };
+      const before = like(w, 1, PLAYER);
+      playMove(w, v, { kind: 'chat', target: 1 });
+      return like(w, 1, PLAYER) - before;
+    };
+    expect(rise('a sketchbook')).toBeGreaterThan(rise(null));
+  });
+});

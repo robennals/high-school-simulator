@@ -9,6 +9,7 @@ import { groupsOf, rankOf, support } from '../world/rank';
 import { semesterReport, type WeekSummary } from '../world/standing';
 import { PLAYER, type TraitKey, type World } from '../world/types';
 import { COST, mainGroup, moves, others, playMove, startVisit, type Answer, type Move, type MoveOption, type Visit } from '../world/visit';
+import { LOOK_LABEL } from '../world/looks';
 import { Layout, PALETTE, drawMap, knownGroups } from './graph';
 import { clearSave, saveGame } from './save';
 
@@ -98,6 +99,21 @@ export class CirclesGame {
     return h('span', { class: 'c-chip', style: `background:${PALETTE[g.color]}` }, `${g.name} #${r}${r === 1 ? ' 👑' : ''}`);
   }
 
+  /** A name as people see it, with whether they're a boy or a girl. */
+  private who(p: number): HTMLElement {
+    if (p === PLAYER) return h('span', null, 'You');
+    const person = this.w.people[p];
+    const boy = person.gender === 'boy';
+    return h('span', null, person.name, h('span', { class: `c-gender ${boy ? 'boy' : 'girl'}` }, boy ? 'he' : 'she'));
+  }
+
+  /** What you can tell before you've met someone: their clothes, and any conversation starter. */
+  private clues(p: number): HTMLElement | null {
+    if (p === PLAYER) return null;
+    const person = this.w.people[p];
+    return h('div', { class: 'c-clues' }, `👕 ${LOOK_LABEL[person.look]}`, person.prop ? h('span', { class: 'c-prop' }, ` · 💬 ${person.prop}`) : null);
+  }
+
   private heart(p: number): HTMLElement {
     const v = shownLike(this.w, p);
     if (v === null) return h('span', { class: 'c-heart unknown', title: 'You haven’t met them yet' }, '♥ ?');
@@ -156,7 +172,8 @@ export class CirclesGame {
     return h(
       'div',
       null,
-      h('h3', null, this.name(p)),
+      h('h3', null, this.who(p)),
+      this.clues(p),
       p === PLAYER ? null : this.heart(p),
       h('div', { class: 'c-chips' }, ...gs.map((g) => this.chip(g.id, p))),
       p === PLAYER ? null : this.traits(p),
@@ -210,7 +227,14 @@ export class CirclesGame {
 
   private personRow(p: number): HTMLElement {
     const gs = knownGroups(this.w, p);
-    return h('div', { class: 'c-row' }, h('span', { class: 'c-name' }, this.name(p)), this.heart(p), h('span', { class: 'c-chips' }, ...gs.map((g) => this.chip(g.id, p))));
+    return h(
+      'div',
+      { class: 'c-row' },
+      h('span', { class: 'c-name' }, this.who(p)),
+      this.heart(p),
+      h('span', { class: 'c-chips' }, ...gs.map((g) => this.chip(g.id, p))),
+      this.clues(p),
+    );
   }
 
   // ---------------------------------------------------------------- a visit
@@ -248,7 +272,8 @@ export class CirclesGame {
                 return h(
                   'div',
                   { class: `c-person${p === target ? ' selected' : ''}`, onclick: () => ((target = p), (complimenting = false), draw()) },
-                  h('div', { class: 'c-name' }, this.name(p)),
+                  h('div', { class: 'c-name' }, this.who(p)),
+                  this.clues(p),
                   this.heart(p),
                   d ? h('span', { class: `c-delta ${d > 0 ? 'pos' : 'neg'}` }, `${d > 0 ? '+' : ''}${Math.round(d)}`) : null,
                   h('div', { class: 'c-chips' }, ...knownGroups(w, p).map((g) => this.chip(g.id, p))),
@@ -283,7 +308,7 @@ export class CirclesGame {
             'div',
             { class: 'c-target-moves' },
             h('span', { class: 'muted' }, `With ${this.name(target).split(' ')[0]}:`),
-            btn(forTarget('chat'), 'Chat'),
+            btn(forTarget('chat'), w.people[target].prop ? `Chat about ${w.people[target].prop.replace(/^an? /, 'their ')}` : 'Chat'),
             btn(forTarget('ask'), 'Ask about them'),
             h('button', { disabled: w.energy < COST.compliment, onclick: toggleCompliment }, `Compliment… · ${COST.compliment}⚡`),
             btn(forTarget('tease'), 'Put them down', 'mean'),

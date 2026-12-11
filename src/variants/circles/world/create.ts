@@ -2,6 +2,7 @@
 import { ABILITIES, HAIR_COLORS, HERITAGES, type Ability } from '../../../sim/content';
 import { Rng, clamp } from '../../../sim/rng';
 import { setLike } from './liking';
+import { dress } from './looks';
 import { rankFromScratch } from './rank';
 import { DEFAULT_SETTINGS, PLAYER, type Group, type Person, type Settings, type World } from './types';
 
@@ -23,6 +24,8 @@ export function createWorld(seed: number, you: You, overrides: Partial<Settings>
       gender: 'girl',
       skin: 0,
       hair: 0,
+      look: 'plain',
+      prop: null,
       traits: { niceness: 1, strength: you.strength, common: 3, drive: 1 },
       meanness: 0,
       noticed: 0,
@@ -49,6 +52,7 @@ export function createWorld(seed: number, you: You, overrides: Partial<Settings>
     pendingLessons: [],
     asked: new Array(n).fill(0),
   };
+  for (const p of people.slice(1)) dress(rng, p, w.groups.find((g) => g.members.includes(p.id))?.name ?? null);
   startingLikes(w);
   rankFromScratch(w);
   return w;
@@ -74,6 +78,8 @@ function makePerson(rng: Rng, id: number, used: Set<string>): Person {
     gender,
     skin: rng.pick(heritage.skin),
     hair: rng.int(HAIR_COLORS),
+    look: 'plain',
+    prop: null,
     traits: {
       niceness: Math.round(clamp(rng.normal(0.3, 1), -2, 2)),
       strength: rng.pick(ABILITIES),

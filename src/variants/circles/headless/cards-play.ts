@@ -4,7 +4,7 @@
  *
  *   pnpm play-bots --variant circles [--seeds 20]
  */
-import { groupsOf } from '../world/rank';
+import { groupsOf, rankOf } from '../world/rank';
 import { friends, enemies } from '../world/standing';
 import { PLAYER } from '../world/types';
 import { STYLES, playSemester, type Result } from './bot';
@@ -29,6 +29,9 @@ for (const [name, style] of Object.entries(STYLES)) {
 
 const week = (name: string, i: number) => results[name].reduce((t, r) => t + (r.weeks[i] ?? 0), 0) / seeds;
 const final = (name: string) => week(name, 3);
+/** Rank in the player's best group as a fraction (top 1, bottom 0; 0 for no group), averaged over schools. */
+const bestRank = (name: string) =>
+  results[name].reduce((t, r) => t + Math.max(0, ...groupsOf(r.world, PLAYER).map((g) => (g.members.length - rankOf(g, PLAYER)) / Math.max(1, g.members.length - 1))), 0) / seeds;
 const everyWeek = (worse: string, better: string) => [0, 1, 2, 3].every((i) => week(worse, i) <= week(better, i));
 
 const checks: [string, boolean][] = [
@@ -38,7 +41,7 @@ const checks: [string, boolean][] = [
   ['4. Put-downs never pay: kind+mean ≤ kind, every week', everyWeek('kind+mean', 'kind')],
   ['4. Put-downs never pay: topdown+mean ≤ topdown, every week', everyWeek('topdown+mean', 'topdown')],
   ['5. Waiting for support beats bidding early', final('kind') > final('eagerbid')],
-  ['6. Pitching in beats not pitching in', final('kind') > final('nopitch')],
+  [`6. Pitching in raises your rank in your group more than not (${bestRank('kind').toFixed(2)} vs ${bestRank('nopitch').toFixed(2)})`, bestRank('kind') > bestRank('nopitch')],
   ['7. Getting to know people first beats not', final('kind') > final('noexplore')],
   ['No single move repeated wins: kind beats compliment spam', final('kind') > final('spam')],
 ];

@@ -88,6 +88,15 @@ popular while not being liked. Noticed feeds nothing: no rank, no invitations, n
     more strongly.
   - **Common ground with you** (0…3): multiplies how much your friendly moves raise their liking.
   - **Status drive** (0…2): how likely they are to attack, defer, or make a bid for head.
+- **What you can see before meeting anyone** (the clues to start from): whether each person is a boy or
+  a girl, their **clothes** (sporty, stylish, nerdy, artsy, alt or plain), and, for about half of them,
+  a **conversation starter** they wear or carry (a soccer ball, a sketchbook, a T-shirt with a pun on
+  it). These are honest hints, not certainties:
+  - Clothes match what someone is good at about 70% of the time.
+  - A conversation starter matches it about 75% of the time.
+  - A group shapes what its members are good at (Soccer players are usually good at athletics, Drama
+    members at arts), so clothes also hint at someone's group.
+  - Chatting about someone's conversation starter lands better than a plain chat.
 - **You** start in no group, liked at about 0 by everyone. You pick your own strength at the start,
   like the existing profile screen but simpler.
 
@@ -156,7 +165,7 @@ arrow on the graph, and the end-of-week summary explains the biggest ones.
 
 | Move | Effect on the target's liking for you | Notes |
 |---|---|---|
-| Chat | +3 × (1 + common ground) / 2 | 40% chance to reveal a trait |
+| Chat | +3 × (1 + common ground) / 2, ×1.5 if they have a conversation starter to chat about | 40% chance to reveal a trait |
 | Compliment, matching strength | +8 | −2 if it doesn't match |
 | Help (2 energy) | +12 | +18 if it's their strength area |
 | Admire | +4 to the person showing off | |
@@ -164,7 +173,7 @@ arrow on the graph, and the end-of-week summary explains the biggest ones.
 | Laugh along | B −10; the attacker doesn't warm to you either | an attack by you on B, under the attack rules. Any gain with the attacker could feed rank when the attacker is a head, so there is none |
 | Go along with the head | head +5 | lower ranks see you as a follower: none of them gain |
 | Push back on the head | head −8 | others +3 each, if they like the head less than they like you |
-| Pitch in (2 energy) | +4 from each group member present, +2 from each one absent; ×1.5 if the need matches your strength | lesson 6: helping, at the level of the group |
+| Pitch in (2 energy) | +6 from each group member present, +3 from each one absent; ×1.5 if the need matches your strength | lesson 6: helping, at the level of the group |
 | Tease A | A −15 | see the attack rules |
 
 ### The witness rule (lesson 2)

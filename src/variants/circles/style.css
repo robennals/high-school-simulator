@@ -123,6 +123,35 @@ body.circles #ui {
   font-weight: bold;
 }
 
+.c-gender {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.7em;
+  font-weight: normal;
+  vertical-align: middle;
+}
+
+.c-gender.boy {
+  background: #dcebff;
+  color: #2a5ea8;
+}
+
+.c-gender.girl {
+  background: #ffe1ef;
+  color: #a8306b;
+}
+
+.c-clues {
+  flex-basis: 100%;
+  font-size: 0.8em;
+  color: var(--muted);
+}
+
+.c-prop {
+  color: #7a5c12;
+}
+
 .c-skip {
   margin-top: 16px;
 }

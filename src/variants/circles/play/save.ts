@@ -7,7 +7,7 @@ import { Rng } from '../../../sim/rng';
 import type { World } from '../world/types';
 
 export const KEY = 'circles:save';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 interface Saved {
   version: number;

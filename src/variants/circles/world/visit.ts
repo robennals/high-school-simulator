@@ -258,9 +258,11 @@ function playerMove(w: World, v: Visit, move: Move): void {
   switch (move.kind) {
     case 'chat': {
       const t = move.target;
-      friendly(w, P, t, (TUNING.chatBase * (1 + w.people[t].traits.common)) / 2, witnesses(v, P, t), 'you chatted');
+      const prop = w.people[t].prop;
+      const amount = (TUNING.chatBase * (1 + w.people[t].traits.common)) / 2 * (prop ? TUNING.propChat : 1);
+      friendly(w, P, t, amount, witnesses(v, P, t), prop ? `you chatted about ${prop}` : 'you chatted');
       if (w.rng.chance(TUNING.chatReveal)) reveal(w, t);
-      v.log.push(`You chat with ${name(t)}.`);
+      v.log.push(prop ? `You chat with ${name(t)} about ${prop}.` : `You chat with ${name(t)}.`);
       return;
     }
     case 'ask': {
