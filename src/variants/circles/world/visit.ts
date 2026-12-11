@@ -118,7 +118,7 @@ export function nextEvent(w: World, v: Visit): Event {
   const options: { e: Event; weight: number }[] = [{ e: { kind: 'quiet' }, weight: 0.3 }];
   for (const a of ppl) {
     const t = w.people[a].traits;
-    const meanWeight = Math.max(0, 1 - t.niceness) * (1 + t.drive) * 0.1;
+    const meanWeight = Math.max(0, 0.5 - t.niceness) * (1 + t.drive) * TUNING.attackRate;
     const targets = ppl.filter((b) => b !== a);
     if (targets.length && meanWeight > 0) {
       const target = targets[rng.weighted(targets.map((b) => Math.max(1, 50 - like(w, a, b))))];

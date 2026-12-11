@@ -14,6 +14,12 @@ export const VARIANTS: readonly VariantEntry[] = [
     blurb: 'You can see what everyone is like from the start. Cards are settled by rolling two dice.',
     load: () => import('./dice').then((m) => m.variant),
   },
+  {
+    id: 'circles',
+    name: 'Circles',
+    blurb: 'Rise in groups by being liked: work out who leads what, win people over, then take over or split off.',
+    load: () => import('./circles').then((m) => m.variant),
+  },
 ];
 
 /** The variant with this id, or the default. */

@@ -71,8 +71,11 @@ export const TUNING = {
   commonStep: 0.2,
   /** Each night, liking drifts this fraction of the way toward what the people ranked above think. */
   drift: 0.1,
-  /** Each night, someone who knows of X's attacks and is nice loses this × X's meanness in liking for X. */
+  /** Each night, someone who knows of X's attacks and is nice loses this × X's meanness (up to meanCap) in liking for X. */
   meanCost: 2,
+  meanCap: 3,
+  /** How often the people in the game start attacks (scaled by low niceness and high drive). */
+  attackRate: 0.015,
   /** When someone hears of an attack on a friend (liking > friendLine), they lose this for the attacker. */
   friendHears: -10,
   friendLine: 40,

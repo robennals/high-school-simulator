@@ -129,7 +129,7 @@ function meannessCatchesUp(w: World): void {
     for (const a of w.attacks) if (a.actor === x.id) for (const k of a.knowers) knowers.add(k);
     for (const k of knowers) {
       if (k === x.id || w.people[k].traits.niceness <= 0) continue;
-      addLike(w, k, x.id, -TUNING.meanCost * x.meanness, `remembers ${who(w, x.id) === 'you' ? 'your' : `${who(w, x.id)}'s`} put-downs`, false);
+      addLike(w, k, x.id, -TUNING.meanCost * Math.min(x.meanness, TUNING.meanCap), `remembers ${who(w, x.id) === 'you' ? 'your' : `${who(w, x.id)}'s`} put-downs`, false);
     }
   }
 }
