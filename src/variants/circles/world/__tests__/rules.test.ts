@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createWorld } from '../create';
+import { beginPeriod, finishPeriod, isOver } from '../day';
+import { ranksConsistent } from '../standing';
 import { attack, friendly, like, setLike } from '../liking';
 import { bid, canSplit, cleanup, defectors, groupsOf, join, resort, split } from '../rank';
 import { PLAYER } from '../types';
@@ -195,5 +197,46 @@ describe('a visit', () => {
       expect(w.know.met[p]).toBe(1);
       expect(w.know.groups[`${p}:${g.id}`]).toBe(true);
     }
+  });
+});
+
+describe('a semester', () => {
+  it('runs to the end with nobody playing, and every group stays consistent', () => {
+    for (let seed = 1; seed <= 5; seed++) {
+      const w = createWorld(seed, you);
+      const summaries = [];
+      while (!isOver(w)) {
+        const p = beginPeriod(w);
+        const s = finishPeriod(w, p, null);
+        if (s) summaries.push(s);
+        expect(ranksConsistent(w)).toBe(true);
+      }
+      expect(summaries.length).toBe(4);
+      expect(w.day).toBe(20);
+    }
+  });
+
+  it('runs to the end with a player making random moves', () => {
+    for (let seed = 1; seed <= 5; seed++) {
+      const w = createWorld(seed, you);
+      while (!isOver(w)) {
+        const p = beginPeriod(w);
+        const pick = p.shown[0];
+        const v = startVisit(w, p.clusters[pick], true);
+        while (!v.over) {
+          const opts = moves(w, v).filter((o) => o.enabled);
+          playMove(w, v, w.rng.pick(opts).move);
+        }
+        finishPeriod(w, p, pick);
+        expect(ranksConsistent(w)).toBe(true);
+      }
+    }
+  });
+
+  it('offers no more than five clusters, and shows the people in them', () => {
+    const w = createWorld(9, you);
+    const p = beginPeriod(w);
+    expect(p.shown.length).toBeLessThanOrEqual(5);
+    for (const i of p.shown) for (const x of p.clusters[i]) expect(w.know.seen[x]).toBe(1);
   });
 });
