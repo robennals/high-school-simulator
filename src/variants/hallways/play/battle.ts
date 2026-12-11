@@ -188,8 +188,22 @@ export function battle(stage: HTMLElement, w: World, cluster: number[], onChange
         h('span', { class: 'b-energy-num' }, `⚡ ${w.energy}/${w.settings.energyPerDay}`),
       );
 
+    /** The figures and the move menu on screen, so aiming at someone or opening a submenu changes only those. */
+    const fighterEls = new Map<number, HTMLElement>();
+    let menuEl: HTMLElement | null = null;
+
+    /** Aim at someone else, or open or close a submenu, without redrawing (and restarting) the arena. */
+    const refreshMenu = () => {
+      keyed = [];
+      for (const [p, el] of fighterEls) el.classList.toggle('targeted', p === target);
+      const next = menu();
+      menuEl?.replaceWith(next);
+      menuEl = next;
+    };
+
     const draw = (beat: Beat) => {
       keyed = [];
+      fighterEls.clear();
       const delta = new Map<number, number>();
       if (beat.kind === 'you') for (const c of recent) delta.set(c.person, (delta.get(c.person) ?? 0) + c.delta);
       const b = v.over ? null : banner(w, v.event);
@@ -206,12 +220,12 @@ export function battle(stage: HTMLElement, w: World, cluster: number[], onChange
         const before = shown.get(p);
         const now = shownLike(w, p);
         if (now !== null) shown.set(p, now);
-        return h(
+        const el = h(
           'div',
           {
             class: `b-fighter${me ? ' me' : ''}${acting ? ' acting' : ''}${hit ? ' hit' : ''}${p === target ? ' targeted' : ''}`,
             style: `--i:${i}`,
-            onclick: me ? undefined : () => !busy && ((target = p), (complimenting = false), draw({ kind: 'still' })),
+            onclick: me ? undefined : () => !busy && ((target = p), (complimenting = false), refreshMenu()),
           },
           h(
             'div',
@@ -224,13 +238,17 @@ export function battle(stage: HTMLElement, w: World, cluster: number[], onChange
           h(
             'div',
             { class: 'b-body' },
-            p === target ? h('div', { class: 'b-arrow' }, '▼') : null,
+            me ? null : h('div', { class: 'b-arrow' }, '▼'),
             icon ? h('div', { class: 'b-fx' }, icon) : null,
             d ? h('span', { class: `b-pop ${d > 0 ? 'pos' : 'neg'}` }, `${d > 0 ? '+' : ''}${Math.round(d)}`) : null,
             figure(w, p, me ? 3.6 : 3),
           ),
         );
+        fighterEls.set(p, el);
+        return el;
       };
+
+      menuEl = v.over ? h('div', { class: 'b-menu' }, h('button', { class: 'big', onclick: done }, 'Back to the hallway (Space)')) : menu();
 
       stage.replaceChildren(
         h(
@@ -256,7 +274,7 @@ export function battle(stage: HTMLElement, w: World, cluster: number[], onChange
                 ? h('div', { class: 'b-changes' }, ...recent.slice(0, 5).map((c) => h('div', { class: c.delta > 0 ? 'pos' : 'neg' }, `${first(w, c.person)} ♥ ${c.delta > 0 ? '+' : ''}${Math.round(c.delta)} (${c.cause})`)))
                 : null,
             ),
-            v.over ? h('div', { class: 'b-menu' }, h('button', { class: 'big', onclick: done }, 'Back to the hallway (Space)')) : menu(),
+            menuEl,
           ),
         ),
       );
@@ -310,7 +328,7 @@ export function battle(stage: HTMLElement, w: World, cluster: number[], onChange
               btn(forTarget('chat'), prop ? `Chat about ${prop.replace(/^an? /, 'their ')}` : 'Chat'),
               btn(forTarget('ask'), 'Ask about them'),
               grounds.length
-                ? card(MOVE_ICON.compliment, 'Compliment…', COST.compliment, w.energy >= COST.compliment, () => ((complimenting = !complimenting), draw({ kind: 'still' })))
+                ? card(MOVE_ICON.compliment, 'Compliment…', COST.compliment, w.energy >= COST.compliment, () => ((complimenting = !complimenting), refreshMenu()))
                 : card(MOVE_ICON.compliment, 'Compliment (nothing to go on yet)', COST.compliment, false, () => {}),
               btn(forTarget('tease'), 'Put them down', 'mean'),
             )

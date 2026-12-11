@@ -28,6 +28,12 @@ describe('creating a school', () => {
     expect(w.groups.length).toBe(8);
   });
 
+  it('gives nobody a first name that could be a boy’s or a girl’s', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      for (const p of createWorld(seed, you).people.slice(1)) expect(['Riley', 'Jordan', 'Kai', 'Sam']).not.toContain(p.name.split(' ')[0]);
+    }
+  });
+
   it('gives everyone a different first name, the player included', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const firsts = createWorld(seed, you).people.map((p) => p.name.split(' ')[0]);

@@ -66,6 +66,20 @@ function one(n: number): number[] {
   return a;
 }
 
+/** First names in the shared lists that could be a boy's or a girl's, left out so it's clear who's who. */
+const EITHER_GENDER = new Set(['Riley', 'Jordan', 'Kai', 'Sam']);
+
+/** The first names a boy or a girl can have. */
+function firstNames(heritage: (typeof HERITAGES)[number], gender: 'boy' | 'girl'): string[] {
+  return (gender === 'boy' ? heritage.boys : heritage.girls).filter((n) => !EITHER_GENDER.has(n));
+}
+
+/** A name for the player to start with, or spin for another: first and last name from the same heritage. */
+export function suggestName(gender: 'boy' | 'girl', pick: <T>(items: readonly T[]) => T): string {
+  const heritage = pick(HERITAGES);
+  return `${pick(firstNames(heritage, gender))} ${pick(heritage.last)}`;
+}
+
 /** A new person, with a first name nobody in `usedFirstNames` has (which it then adds to). */
 function makePerson(rng: Rng, id: number, usedFirstNames: Set<string>): Person {
   const gender = rng.chance(0.5) ? 'boy' : 'girl';
@@ -73,7 +87,7 @@ function makePerson(rng: Rng, id: number, usedFirstNames: Set<string>): Person {
   let first = '';
   do {
     heritage = rng.pick(HERITAGES);
-    first = rng.pick(gender === 'boy' ? heritage.boys : heritage.girls);
+    first = rng.pick(firstNames(heritage, gender));
   } while (usedFirstNames.has(first));
   usedFirstNames.add(first);
   const name = `${first} ${rng.pick(heritage.last)}`;

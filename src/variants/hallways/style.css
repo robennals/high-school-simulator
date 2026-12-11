@@ -475,11 +475,16 @@ body.hallways #ui {
 }
 
 .b-arrow {
+  display: none;
   position: absolute;
   top: -20px;
   color: var(--belong);
   font-size: 1.2em;
   animation: b-bounce 0.8s ease-in-out infinite;
+}
+
+.b-fighter.targeted .b-arrow {
+  display: block;
 }
 
 @keyframes b-bounce {
@@ -823,6 +828,11 @@ body.hallways #ui {
 .h-setup input {
   font: inherit;
   padding: 4px 8px;
+}
+
+.h-spin {
+  margin-left: 6px;
+  padding: 3px 10px;
 }
 
 .h-picks {
