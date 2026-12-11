@@ -30,6 +30,9 @@ const ANSWER_LABEL: Record<Answer, string> = {
   ignore: 'Ignore it',
 };
 
+/** The order traits are listed in on a person's card. */
+const TRAIT_ORDER: TraitKey[] = ['strength', 'common', 'niceness', 'drive'];
+
 const TRAIT_TEXT: Record<TraitKey, (v: number | string) => string> = {
   niceness: (v) => `Niceness ${typeof v === 'number' && v > 0 ? '+' : ''}${v}`,
   strength: (v) => `Good at ${v}`,
@@ -103,7 +106,7 @@ export class CirclesGame {
     return h(
       'div',
       { class: 'c-traits' },
-      ...(['strength', 'common', 'niceness', 'drive'] as TraitKey[]).map((k) =>
+      ...TRAIT_ORDER.map((k) =>
         h('span', { class: known.includes(k) ? 'trait' : 'trait unknown' }, TRAIT_TEXT[k](known.includes(k) ? t[k] : '?')),
       ),
     );
@@ -276,14 +279,14 @@ export class CirclesGame {
     const w = this.w;
     const btn = (o: MoveOption | undefined, text: string, cls = '') =>
       o ? h('button', { class: cls, disabled: !o.enabled, onclick: () => act(o.move) }, `${text}${o.cost ? ` · ${o.cost}⚡` : ''}`) : null;
-    const answers = opts.filter((o) => o.move.kind === 'answer');
+    const answers = opts.flatMap((o) => (o.move.kind === 'answer' ? [{ option: o, answer: o.move.answer }] : []));
     const forTarget = (kind: Move['kind']) => opts.find((o) => o.move.kind === kind && 'target' in o.move && o.move.target === target);
-    const groupMoves = opts.filter((o) => o.move.kind === 'bid' || o.move.kind === 'split');
+    const groupMoves = opts.flatMap((o) => (o.move.kind === 'bid' || o.move.kind === 'split' ? [o.move] : []));
     const strength = target !== null && w.know.traits[target].includes('strength') ? w.people[target].traits.strength : null;
     return h(
       'div',
       { class: 'c-moves' },
-      answers.length ? h('div', { class: 'c-answers' }, ...answers.map((o) => btn(o, ANSWER_LABEL[(o.move as { answer: Answer }).answer], 'answer'))) : null,
+      answers.length ? h('div', { class: 'c-answers' }, ...answers.map((a) => btn(a.option, ANSWER_LABEL[a.answer], 'answer'))) : null,
       target !== null
         ? h(
             'div',
@@ -308,8 +311,7 @@ export class CirclesGame {
         ? h(
             'div',
             { class: 'c-group-moves' },
-            ...groupMoves.map((o) => {
-              const m = o.move as Extract<Move, { kind: 'bid' | 'split' }>;
+            ...groupMoves.map((m) => {
               const g = w.groups[m.group];
               if (m.kind === 'bid') {
                 const mine = Math.round(support(w, g, PLAYER));

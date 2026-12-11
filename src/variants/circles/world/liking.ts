@@ -70,11 +70,6 @@ function seeTie(w: World, a: number, b: number, amount: number, witnesses: numbe
   w.know.ties[key] = (w.know.ties[key] ?? 0) + amount;
 }
 
-/** Record a friendly moment between two others that the player saw (used where no liking rule runs). */
-export function sawFriendly(w: World, a: number, b: number, amount: number, present: number[]): void {
-  seeTie(w, a, b, amount, present);
-}
-
 /** A first name for causes: "you" for the player. */
 export function who(w: World, id: number): string {
   return id === PLAYER ? 'you' : w.people[id].name.split(' ')[0];

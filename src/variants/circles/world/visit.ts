@@ -55,9 +55,6 @@ export interface Visit {
   invited: boolean;
 }
 
-/** Moves that hurt someone: they never pay (docs/design/circles-variant.md, "Anti-social play never pays"). */
-export const ANTISOCIAL: readonly (Answer | Move['kind'])[] = ['tease', 'laughAlong', 'hitBack'];
-
 export const COST: Record<Answer | 'chat' | 'ask' | 'tease' | 'compliment' | 'bid' | 'split' | 'leave', number> = {
   chat: 1, ask: 1, compliment: 1, tease: 1, bid: 0, split: 0, leave: 0,
   backUp: 2, laughAlong: 0, stayOut: 0, help: 2, pitchIn: 2, goAlong: 0, pushBack: 0, admire: 1,
