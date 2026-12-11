@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   minGroupSize: 3,
   splitMin: 3,
   roundsPerVisit: 5,
-  shownClusters: 5,
+  shownClusters: 8,
 };
 
 /** Every number the rules use, in one place so the bots can tune them. */
@@ -51,8 +51,15 @@ export const TUNING = {
   help: 12,
   helpStrength: 18,
   admire: 4,
-  backUp: 20,
-  backUpAttacker: -15,
+  /**
+   * Standing up for someone is the biggest single bond, and onlookers respect it: defenders are liked
+   * and respected by their peers (Sainio et al., 2011). The attacker resents it, but less than the
+   * person defended appreciates it.
+   */
+  backUp: 35,
+  backUpAttacker: -8,
+  /** What each onlooker who likes the target at least as much as the attacker thinks more of the defender. */
+  backUpOnlookers: 4,
   laughTarget: -10,
   goAlong: 5,
   pushBackHead: -8,

@@ -379,8 +379,12 @@ function answer(w: World, v: Visit, a: Answer, e: Event): void {
   const P = PLAYER;
   const name = (p: number) => who(w, p);
   if (a === 'backUp' && e.kind === 'attack') {
-    friendly(w, P, e.target, TUNING.backUp * commonScale(w, e.target), witnesses(v, P, e.target, e.actor), 'you stood up for them');
+    const onlookers = witnesses(v, P, e.target, e.actor);
+    friendly(w, P, e.target, TUNING.backUp * commonScale(w, e.target), onlookers, 'you stood up for them');
     addLike(w, e.actor, P, TUNING.backUpAttacker, 'you stood up to them');
+    for (const x of onlookers) {
+      if (like(w, x, e.target) >= like(w, x, e.actor)) addLike(w, x, P, TUNING.backUpOnlookers, `saw you stand up for ${name(e.target)}`);
+    }
     unlock(w, 3);
     v.log.push(`You stand up for ${name(e.target)}.`);
   } else if (a === 'laughAlong' && e.kind === 'attack') {

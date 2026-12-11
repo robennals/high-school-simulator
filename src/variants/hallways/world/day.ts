@@ -26,7 +26,7 @@ export function week(w: World): number {
   return Math.floor(w.day / w.settings.daysPerWeek);
 }
 
-/** Break the school into clusters, mostly by group, and offer the player a few of them. */
+/** Break the school into clusters, mostly by group, and put some of them in the room with the player. */
 export function beginPeriod(w: World): Period {
   const { rng } = w;
   const free = new Set(rng.shuffle(w.people.map((p) => p.id).filter((id) => id !== PLAYER)));
@@ -46,7 +46,10 @@ export function beginPeriod(w: World): Period {
     for (const m of cluster) free.delete(m);
     if (cluster.length >= 2) clusters.push(cluster);
   }
-  const shown = rng.shuffle(clusters.map((_, i) => i)).slice(0, w.settings.shownClusters);
+  // The room shows clusters with people the player has met first: you'd spot the people you know.
+  const order = rng.shuffle(clusters.map((_, i) => i));
+  const known = (i: number) => clusters[i].some((p) => w.know.met[p]);
+  const shown = [...order.filter(known), ...order.filter((i) => !known(i))].slice(0, w.settings.shownClusters);
   for (const i of shown) for (const p of clusters[i]) see(w, p);
   return { clusters, shown };
 }

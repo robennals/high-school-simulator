@@ -13,7 +13,8 @@ without breaking it.
 ## What you see
 
 - **The yard.** Each period happens somewhere different: the front steps before school, the cafeteria at
-  lunch, the quad after school. Five clusters of people stand around it.
+  lunch, the quad after school. Up to eight clusters of people stand around it, about two thirds of the
+  school. Clusters with people you've met come first, so the people you know are there to recognise.
   - Move with the arrow keys or WASD, or click where you want to go.
   - From a distance you only see what people look like. People you've met are the exception: you'd
     recognise them across the room, so they have a blue ring and name tag wherever they stand, and
@@ -108,6 +109,11 @@ You get 10 energy a day. Moves cost more the more they ask of you, shown as ⚡ 
 | ⚡⚡ | Helping someone, pitching in for a group |
 | ⚡⚡⚡ | Standing up for someone, bidding to lead a group |
 | ⚡⚡⚡⚡ | Starting your own group |
+
+Standing up for someone costs the most of the everyday moves, so it pays the most: +35 with the person
+you defend (scaled by how much you have in common), +4 with each onlooker who likes them at least as
+much as the attacker, and only −8 with the attacker. Defenders are liked and respected by their peers
+(Sainio et al., 2011).
 
 Asking about someone stays cheap: people like being asked about themselves, and it's how you find out
 what to compliment. At ⚡⚡ the "get to know people first" lesson stopped holding.

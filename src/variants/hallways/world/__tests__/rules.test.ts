@@ -247,11 +247,24 @@ describe('a semester', () => {
     }
   });
 
-  it('offers no more than five clusters, and shows the people in them', () => {
+  it('puts no more clusters in the room than there are spots, and shows the people in them', () => {
     const w = createWorld(9, you);
     const p = beginPeriod(w);
-    expect(p.shown.length).toBeLessThanOrEqual(5);
+    expect(p.shown.length).toBeLessThanOrEqual(w.settings.shownClusters);
     for (const i of p.shown) for (const x of p.clusters[i]) expect(w.know.seen[x]).toBe(1);
+  });
+
+  it('puts the people the player has met in the room, ahead of strangers', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const w = createWorld(seed, you);
+      const friends = w.people.slice(1, 13).map((p) => p.id);
+      for (const f of friends) w.know.met[f] = 1;
+      const p = beginPeriod(w);
+      const inRoom = new Set(p.shown.flatMap((i) => p.clusters[i]));
+      const withFriends = p.clusters.filter((c) => c.some((x) => friends.includes(x)));
+      // Every cluster with someone they've met is in the room, as far as the room has spots.
+      expect(withFriends.filter((c) => c.every((x) => inRoom.has(x))).length).toBe(Math.min(withFriends.length, w.settings.shownClusters));
+    }
   });
 });
 
